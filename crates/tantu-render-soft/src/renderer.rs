@@ -142,6 +142,14 @@ impl SoftRenderer {
         self.fast_layers = on;
     }
 
+    /// Turns direct glyph blending on (the default) or off, so tests can compare with the old
+    /// path (`docs/specs/render-soft/glyphs.md`).
+    #[doc(hidden)]
+    pub fn set_glyph_fast_path(&mut self, on: bool) {
+        let _ = on;
+        todo!("RENDER-SOFT-35")
+    }
+
     /// Work done by the last `render`, for tests and measurements.
     #[doc(hidden)]
     pub fn last_frame_stats(&self) -> FrameStats {
