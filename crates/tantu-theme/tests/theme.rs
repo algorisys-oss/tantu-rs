@@ -151,3 +151,9 @@ fn theme_03_density() {
     assert_eq!(Density(1).apply(40.0), 44.0);
     assert_eq!(Density(-3).apply(10.0), 0.0);
 }
+
+#[test]
+fn theme_04_inverse_primary() {
+    assert_eq!(Theme::light().colors.inverse_primary, argb(0xFFD0_BCFF));
+    assert_eq!(Theme::dark().colors.inverse_primary, argb(0xFF67_50A4));
+}
