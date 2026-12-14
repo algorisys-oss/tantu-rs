@@ -11,10 +11,37 @@ enterprise application (data grids, docking, forms, accessibility, i18n).
 rendering) woven into something larger. The name is about composition, not multithreading.
 By Algorisys Technologies.
 
-> **Status: pre-alpha.** Phases 0 to 2 are done and Phase 3 (the core widget set) is well under
-> way: windows, layout, text, focus, overlays and the first widgets work on Linux, Windows and
-> macOS. The API is still moving and nothing is published to crates.io yet. See
+> **Status: pre-alpha.** Phases 0 to 4 are done: windows, layout, text, focus, overlays,
+> the core widget set, data grid, docking, menus, dialogs, forms, accessibility and i18n
+> work on Linux, Windows and macOS. Phase 5 (performance, tooling and more widgets) is under
+> way. The API is still moving and nothing is published to crates.io yet. See
 > [PLAN.md](PLAN.md) for the roadmap and [HANDOFF.md](HANDOFF.md) for the current state.
+
+## Screenshots
+
+These are the golden images the tests render with the software renderer, so they always
+show the current look.
+
+The enterprise dashboard (`cargo run -p enterprise-dashboard`): a docked layout with a
+10 000-row data grid, a form, KPI tiles and a chart.
+
+![Enterprise dashboard](examples/enterprise-dashboard/tests/goldens/dashboard.png)
+
+The widget gallery (`cargo run -p gallery`), in the dark theme and in Hebrew (right to left):
+
+| | |
+|---|---|
+| ![Gallery, dark theme](examples/gallery/tests/goldens/gallery-dark.png) | ![Gallery in Hebrew, mirrored](examples/gallery/tests/goldens/gallery-hebrew.png) |
+| ![Data grid](examples/gallery/tests/goldens/gallery-grid.png) | ![Docking](examples/gallery/tests/goldens/gallery-docking.png) |
+| ![Kitchen sink](examples/gallery/tests/goldens/gallery-sink-top.png) | ![Date picker](examples/gallery/tests/goldens/gallery-date.png) |
+
+Feedback widgets: alerts, a banner, a toast and an empty state.
+
+| | |
+|---|---|
+| ![Alerts, light](crates/tantu-widgets/tests/goldens/alert-light.png) | ![Alerts, dark](crates/tantu-widgets/tests/goldens/alert-dark.png) |
+| ![Banner](crates/tantu-widgets/tests/goldens/banner.png) | ![Toast](crates/tantu-widgets/tests/goldens/toast.png) |
+| ![Empty state, light](crates/tantu-widgets/tests/goldens/empty-light.png) | ![Empty state, dark](crates/tantu-widgets/tests/goldens/empty-dark.png) |
 
 ## Goals
 

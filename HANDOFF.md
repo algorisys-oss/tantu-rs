@@ -3,7 +3,7 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: Alert and Banner done; Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: the zen-ui feedback part done (EmptyState); README screenshots; Alert and Banner done; Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
 
@@ -20,6 +20,13 @@ _Last updated: 2026-12-14 (Phase 5: Alert and Banner done; Toast done; Skeleton 
 - **`Alert` and `Banner` are done** (decision 119): inline notices in four severities
   (the theme gained `success` and `warning`) and Flutter's `MaterialBanner`, with a new
   `Role::Alert`; an "alerts" kitchen-sink card (34 cards).
+- **`EmptyState` is done** (decision 120), which completes the zen-ui feedback part: an
+  icon in a tinted circle, a title, a description and actions, centred; an "empty"
+  kitchen-sink card (35 cards). Multi-line descriptions stay start-aligned until paragraphs
+  gain alignment (a follow-up).
+- **README screenshots** (the user asked, 2026-12-14: "keep adding screenshots to
+  README.md as needed"): a Screenshots section linking the golden PNGs directly, so they
+  stay current. Add new widgets' goldens there as they land.
 - **CI:** macOS jobs of runs 49326393316 and 49329349158 were cancelled without ever
   getting a runner (`runner_name` empty, cancelled after 15 minutes; the re-run too), a
   GitHub capacity problem. Run 49333283402 (`415d203`, Toast, which contains the progress
@@ -1652,6 +1659,14 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     message, `primary` text-button actions and a bottom divider; placed by the app (no
     messenger). Both fill a bounded width, 480 px in an unbounded one. Gallery: an
     "alerts" kitchen-sink card.
+120. **EmptyState** (2026-12-14, spec `docs/specs/widgets/empty-state.md`; decided by the
+    agent while the user was away, review). zen-ui's `EmptyState`: a column with the icon
+    (48 px, `on_surface_variant`) in an 80 px `surface_container_highest` circle, the title
+    (`title` style), the description (`body`, `on_surface_variant`) and actions (any views,
+    usually a filled `Button`), 16/8/24 px apart, at most 360 px wide inside 24 px padding;
+    it shrinks to its content and the parent centres it. Paragraph alignment is missing,
+    so wrapped descriptions keep their lines at the start (open question). Gallery: an
+    "empty" kitchen-sink card.
 
 ## Commit log
 
@@ -2338,7 +2353,11 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `415d203` | impl: Toast (Toaster, ToastController, queue, hover pause, fades, Status semantics), Button text variant, inverse_primary; gallery toaster and toast card, goldens; PLAN.md ticked |
 | `b702996` | spec: Alert and Banner agreed (WIDGETS-ALERT-01..04, WIDGETS-BANNER-01..02, THEME-05, A11Y-TREE-16, GALLERY-62) |
 | `f83b468` | test: Alert and Banner, stubs + failing tests |
-| _this commit_ | impl: Alert (severities, title, actions, close, Alert/Status roles) and Banner; success/warning tokens, Role::Alert; gallery alerts card, goldens; PLAN.md ticked |
+| `adee310` | impl: Alert (severities, title, actions, close, Alert/Status roles) and Banner; success/warning tokens, Role::Alert; gallery alerts card, goldens; PLAN.md ticked |
+| `e70e61f` | spec: EmptyState agreed (WIDGETS-EMPTY-01..03, GALLERY-63) |
+| `a18df65` | test: EmptyState, stubs + failing tests |
+| `70e9fcc` | impl: EmptyState; gallery empty card, goldens; PLAN.md feedback part ticked |
+| _this commit_ | docs: README status and Screenshots section (goldens linked directly) |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2354,7 +2373,9 @@ software renderer (decision 109), and part 2, partial repaint in the wgpu render
 (decision 114), and software glyph compositing (decision 115). Item 1's open parts all
 wait for a use case (retained layer textures, zooming text, an image atlas). The zen-ui
 parity item has started: progress indicators, `Skeleton`, `Toast`, `Alert` and `Banner`
-are done (decisions 116–119). **Next:** `EmptyState`, the last of the feedback part. RTL caret movement in
+and `EmptyState` are done (decisions 116–120): the feedback part is complete. **Next:**
+surfaces and display (`Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`,
+`Kbd`), then paragraph alignment as a follow-up. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.
@@ -2397,6 +2418,9 @@ Benchmarks and native 60 fps validation stay **local only** on recorded mid-rang
   0008 (renderer conformance), 49 to 69 (the Phase 3 widgets, the theme, animation,
   lists, accessibility and focus scopes), 70 to 72 (DataGrid parts 1 to 3), 73 (the
   kitchen sink) 74 (column resize and reorder) and 75 (selection and keyboard navigation); decision 76's BuildCx::focus, decision 77's kitchen-sink composition, decision 78's overlay representation/demo details, and decision 83's additions (divider Tab order, `Finder::semantics_label`, the grid's handle strip) are also marked for review.
+- **Paragraph alignment** (decision 120): `Text` has no `text_align`, so multi-line
+  centred text (empty states) and right-aligned RTL text fields aren't possible yet. It
+  touches the text system, the measure cache key and `Text`; propose it as its own item.
 - **Draw-command validity is checked in three places** (`RenderReport::for_scene` and private
   copies in the soft and wgpu renderers). A public helper in `tantu-scene` (e.g.
   `Command::is_drawable`) would remove the copies; it is an API addition, so it needs a spec
