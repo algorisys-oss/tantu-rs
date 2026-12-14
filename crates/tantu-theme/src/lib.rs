@@ -61,6 +61,10 @@ pub struct ColorScheme {
     pub inverse_on_surface: Color,
     /// Accents on `inverse_surface`: a toast's action (THEME-04).
     pub inverse_primary: Color,
+    /// Success alerts (THEME-05).
+    pub success: Color,
+    /// Warning alerts (THEME-05).
+    pub warning: Color,
     /// Errors (reserved for forms).
     pub error: Color,
 }
@@ -135,6 +139,8 @@ impl Theme {
             inverse_surface: Color::from_argb32(0xFF31_3033),
             inverse_on_surface: Color::from_argb32(0xFFF4_EFF4),
             inverse_primary: Color::from_argb32(0xFFD0_BCFF),
+            success: Color::TRANSPARENT, // stub (THEME-05)
+            warning: Color::TRANSPARENT, // stub (THEME-05)
             error: Color::from_argb32(0xFFB3_261E),
         })
     }
@@ -153,6 +159,8 @@ impl Theme {
             inverse_surface: Color::from_argb32(0xFFE6_E0E9),
             inverse_on_surface: Color::from_argb32(0xFF32_2F35),
             inverse_primary: Color::from_argb32(0xFF67_50A4),
+            success: Color::TRANSPARENT, // stub (THEME-05)
+            warning: Color::TRANSPARENT, // stub (THEME-05)
             error: Color::from_argb32(0xFFF2_B8B5),
         })
     }

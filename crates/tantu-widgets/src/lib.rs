@@ -25,6 +25,7 @@
 
 #![forbid(unsafe_code)]
 
+mod alert;
 mod bars;
 mod basic;
 mod combo_box;
@@ -69,6 +70,7 @@ mod tooltip;
 mod tree_view;
 mod util;
 
+pub use alert::{Alert, AlertSeverity, Banner};
 pub use bars::{StatusBar, Toolbar};
 pub use basic::{Button, Text};
 pub use combo_box::ComboBox;

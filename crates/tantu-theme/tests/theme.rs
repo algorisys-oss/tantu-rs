@@ -157,3 +157,11 @@ fn theme_04_inverse_primary() {
     assert_eq!(Theme::light().colors.inverse_primary, argb(0xFFD0_BCFF));
     assert_eq!(Theme::dark().colors.inverse_primary, argb(0xFF67_50A4));
 }
+
+#[test]
+fn theme_05_success_and_warning() {
+    assert_eq!(Theme::light().colors.success, argb(0xFF38_6A20));
+    assert_eq!(Theme::light().colors.warning, argb(0xFF7D_5700));
+    assert_eq!(Theme::dark().colors.success, argb(0xFF9C_D67D));
+    assert_eq!(Theme::dark().colors.warning, argb(0xFFF9_BC4B));
+}

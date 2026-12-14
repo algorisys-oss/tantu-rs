@@ -91,6 +91,8 @@ pub enum Role {
     SpinButton,
     /// How far a task has got, or that one is running (WIDGETS-PROGRESS-07).
     ProgressIndicator,
+    /// An important message: an assertive live region (WIDGETS-ALERT-04).
+    Alert,
 }
 
 /// A checkable element's state.

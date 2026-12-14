@@ -717,3 +717,15 @@ fn a11y_tree_15_progress_indicator_role() {
     assert_eq!(node.min_numeric_value(), Some(0.0));
     assert_eq!(node.max_numeric_value(), Some(1.0));
 }
+
+#[test]
+fn a11y_tree_16_alert_role() {
+    let tree = ViewTree::new(|| leaf(Some(sem(Role::Alert, "disk full"))));
+    let update = AccessibilityTree::new("alert").update(&tree);
+    assert!(
+        update
+            .nodes
+            .iter()
+            .any(|(_, n)| n.role() == AkRole::Alert && n.label() == Some("disk full"))
+    );
+}
