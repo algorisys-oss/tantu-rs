@@ -1,4 +1,4 @@
-//! Tests for `docs/specs/render-wgpu/partial-repaint.md`, rules RENDER-WGPU-20..24 (25 is a
+//! Tests for `docs/specs/render-wgpu/partial-repaint.md`, rules RENDER-WGPU-20..24 and 26 (25 is a
 //! unit test in `src/renderer.rs`: it needs a window surface's capabilities). Each test is
 //! skipped when there is no GPU adapter (see `common::gpu`).
 
@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::*;
-use tantu_core::{Color, Size};
+use tantu_core::{Affine, Color, Size};
 use tantu_render_conformance::reference_scenes;
 use tantu_render_wgpu::{CustomCanvas, CustomHandler};
 use tantu_scene::{Command, CustomKind, ElementId, Renderer, Resources, Scene, SceneBuilder};
@@ -57,7 +57,8 @@ fn render_wgpu_20_partial_repaint_keeps_the_rest() {
         b.finish().expect("balanced");
     }
     let report = renderer.render(&second, &res).expect("render");
-    assert_eq!(report.repainted_pixels, 30 * 30);
+    // The 30 × 30 box widened by 2 device pixels on every side.
+    assert_eq!(report.repainted_pixels, 34 * 34);
     let image = renderer.snapshot().expect("offscreen");
     assert_px(&image, 50, 20, WHITE, 0);
     assert_px(&image, 80, 20, BLACK, 0);
@@ -73,11 +74,12 @@ fn render_wgpu_20_partial_repaint_keeps_the_rest() {
     fourth.diff_damage(&boxes(1));
     let report = renderer.render(&fourth, &res).expect("render");
     assert_eq!(report.repainted_pixels, 200 * 200);
-    // Then damage is in device pixels: box 1 and box 3 changed, two 60 × 60 device boxes.
+    // Then damage is in device pixels: box 1 and box 3 changed, two 60 × 60 device boxes
+    // widened to 64 × 64 (box 3 is clipped at the right edge, 136..200).
     let mut fifth = boxes(1);
     fifth.diff_damage(&fourth);
     let report = renderer.render(&fifth, &res).expect("render");
-    assert_eq!(report.repainted_pixels, 2 * 60 * 60);
+    assert_eq!(report.repainted_pixels, 2 * 64 * 64);
 }
 
 /// A full-damage frame with every box white.
@@ -301,16 +303,17 @@ fn render_wgpu_24_repainted_pixels() {
             .repainted_pixels,
         100 * 100
     );
-    // Overlapping damage rects count their union once; fractional edges round outward.
+    // Overlapping damage rects count their union once; fractional edges round outward, then
+    // every side widens by 2 device pixels.
     let mut second = Scene::new();
     {
         let mut b = second.begin(Size::new(100.0, 100.0));
-        b.add_damage(r(10.5, 10.5, 20.0, 20.0)); // 10..31: 21 × 21
-        b.add_damage(r(20.0, 20.0, 20.0, 20.0)); // 20..40: 20 × 20, overlapping 11 × 11
+        b.add_damage(r(10.5, 10.5, 20.0, 20.0)); // 10..31, widened 8..33: 25 × 25
+        b.add_damage(r(20.0, 20.0, 20.0, 20.0)); // 18..42: 24 × 24, overlapping 15 × 15
         b.finish().expect("balanced");
     }
     let report = renderer.render(&second, &res).expect("render");
-    assert_eq!(report.repainted_pixels, 21 * 21 + 20 * 20 - 11 * 11);
+    assert_eq!(report.repainted_pixels, 25 * 25 + 24 * 24 - 15 * 15);
     // A zero-size target draws nothing.
     renderer.resize(0, 0, 1.0);
     assert_eq!(
@@ -320,4 +323,49 @@ fn render_wgpu_24_repainted_pixels() {
             .repainted_pixels,
         0
     );
+}
+
+/// Element 1 under a 5:1 stretch, element 2 a plain box, element 3 under a 4:1 stretch;
+/// `colors` gives each one's color.
+fn stretched(colors: [Color; 3]) -> Scene {
+    let mut scene = Scene::new();
+    let mut b = scene.begin(Size::new(100.0, 100.0));
+    b.set_element(ElementId::from_raw(1));
+    b.push_transform(Affine::scale_non_uniform(5.0, 1.0));
+    b.fill_rect(r(1.0, 5.0, 10.0, 10.0), colors[0]); // device x 5..55, y 5..15
+    b.pop();
+    b.set_element(ElementId::from_raw(2));
+    b.fill_rect(r(70.0, 70.0, 20.0, 20.0), colors[1]);
+    b.set_element(ElementId::from_raw(3));
+    b.push_transform(Affine::scale_non_uniform(4.0, 1.0));
+    b.fill_rect(r(1.0, 40.0, 10.0, 10.0), colors[2]); // device x 4..44, y 40..50
+    b.pop();
+    b.finish().expect("balanced");
+    scene
+}
+
+#[test]
+fn render_wgpu_26_strongly_stretched_draws_repaint_fully() {
+    let res = Resources::new();
+    let Some(mut renderer) = gpu(100, 100) else {
+        return;
+    };
+    renderer.resize(100, 100, 1.0);
+    let first = stretched([RED, RED, RED]);
+    renderer.render(&first, &res).expect("render");
+    // The 5:1 stretched element changes: the whole frame repaints.
+    let mut second = stretched([GREEN, RED, RED]);
+    second.diff_damage(&first);
+    let report = renderer.render(&second, &res).expect("render");
+    assert_eq!(report.repainted_pixels, 100 * 100);
+    // A plain box away from it changes: a partial repaint (24 × 24).
+    let mut third = stretched([GREEN, GREEN, RED]);
+    third.diff_damage(&second);
+    let report = renderer.render(&third, &res).expect("render");
+    assert_eq!(report.repainted_pixels, 24 * 24);
+    // The 4:1 stretched element changes: still partial (device 4..44 × 40..50, widened).
+    let mut fourth = stretched([GREEN, GREEN, GREEN]);
+    fourth.diff_damage(&third);
+    let report = renderer.render(&fourth, &res).expect("render");
+    assert_eq!(report.repainted_pixels, 44 * 14);
 }
