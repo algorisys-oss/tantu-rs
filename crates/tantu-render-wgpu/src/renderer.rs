@@ -1659,3 +1659,27 @@ fn clamp_radii(shape: &RoundedRect) -> RoundedRect {
         },
     )
 }
+
+/// Whether a window renderer can keep its frames in a retained target and copy them into a
+/// surface with these `usages` (RENDER-WGPU-25).
+#[cfg_attr(not(test), allow(dead_code))]
+fn presents_from_retained(usages: wgpu::TextureUsages) -> bool {
+    let _ = usages;
+    todo!("RENDER-WGPU-25")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::presents_from_retained;
+
+    #[test]
+    fn render_wgpu_25_retained_target_needs_copy_dst() {
+        use wgpu::TextureUsages as U;
+        assert!(presents_from_retained(U::RENDER_ATTACHMENT | U::COPY_DST));
+        assert!(presents_from_retained(
+            U::RENDER_ATTACHMENT | U::COPY_SRC | U::COPY_DST
+        ));
+        assert!(!presents_from_retained(U::RENDER_ATTACHMENT));
+        assert!(!presents_from_retained(U::RENDER_ATTACHMENT | U::COPY_SRC));
+    }
+}
