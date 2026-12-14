@@ -3,15 +3,21 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
+
+- **Overnight (2026-12-14, the user away; every choice by the agent, marked review).**
+  The user said "yes and continue" and "if you complete this early then pick up other
+  items": the agent works through the zen-ui feedback part (then the next PLAN.md items),
+  merging and pushing each widget.
+- **`Skeleton` is done** (decision 117): a pulsing placeholder rectangle or circle, silent
+  to screen readers unless labeled, and a "skeleton" kitchen-sink card (32 cards).
 
 - **Progress indicators are done** (decision 116, the first zen-ui parity part):
   `LinearProgressIndicator` and `CircularProgressIndicator` (zen-ui's `Progress` and
   `Loading`), determinate and indeterminate, with `Role::ProgressIndicator` and a
-  "progress" kitchen-sink card (31 cards). **Committed on `phase5/progress`, not pushed or
-  merged yet.** Glyph compositing (below) passed CI on all six jobs (run 49294157585).
+  "progress" kitchen-sink card (31 cards). Pushed and merged. Glyph compositing (below) passed CI on all six jobs (run 49294157585).
   Next in PLAN.md's feedback part: `Skeleton`, `Toast`, `Alert`/`Banner`, `EmptyState`.
 
 - **Software glyph compositing is done** (decision 115, the first part of "glyph-atlas and
@@ -1598,6 +1604,15 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     Gallery: a "progress" kitchen-sink card. Only the kitchen-sink goldens were
     regenerated (their scrollbar moved); the other gallery goldens differ from a fresh
     render by at most 2 levels in the header, within the tolerance, and were kept.
+117. **Skeleton** (2026-12-14, spec `docs/specs/widgets/skeleton.md`; decided by the agent
+    while the user was away, review). zen-ui's `Skeleton` (Flutter has none built in): a
+    rectangle (fills a bounded width, 200 px in an unbounded one, 16 px tall, 4 px corners)
+    or `Skeleton::circle(d)`, in `surface_container_highest`. It pulses rather than
+    shimmers (the Scene has no gradients): the fill's alpha follows shadcn's
+    `animate-pulse`, 2 000 ms, `Cubic(0.4, 0, 0.6, 1)`, down to half. One ticker per
+    skeleton while `animate` is true (a reactive prop; no platform reduced-motion setting
+    yet). No accessibility node unless labeled; a labeled one is a busy
+    `ProgressIndicator`. Gallery: a "skeleton" kitchen-sink card with a "Loaded" switch.
 
 ## Commit log
 
@@ -2271,7 +2286,11 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `65db935` | spec: progress value accepts f64 and Option<f64> (IntoProp<Option<f64>>) |
 | `2dd4e0e` | test: progress indicators, stubs + 26 failing tests |
 | `fe74a98` | test: WIDGETS-PROGRESS-06 writes its signals inside the tester's runtime |
-| _this commit_ | impl: progress indicators (linear and circular, determinate and indeterminate, semantics); gallery progress card, goldens; PLAN.md ticked |
+| `c40f620` | impl: progress indicators (linear and circular, determinate and indeterminate, semantics); gallery progress card, goldens; PLAN.md ticked |
+| `35a8223` | spec: Skeleton agreed (WIDGETS-SKELETON-01..05, GALLERY-60), decided by the agent while the user was away |
+| `e6e4a44` | test: Skeleton, stubs + 25 failing tests |
+| `a565ab1` | test: WIDGETS-SKELETON-02's golden scene shrinks its row and column to their content |
+| _this commit_ | impl: Skeleton (pulse, sizes, circle, optional label); gallery skeleton card, goldens; PLAN.md ticked |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2286,8 +2305,8 @@ software renderer (decision 109), and part 2, partial repaint in the wgpu render
 (decision 112), part 3a, cheap clips (decision 113), part 3b, bounded layers
 (decision 114), and software glyph compositing (decision 115). Item 1's open parts all
 wait for a use case (retained layer textures, zooming text, an image atlas). The zen-ui
-parity item has started: progress indicators are done (decision 116). **Next:** the rest
-of the feedback part (`Skeleton`, `Toast`, `Alert`/`Banner`, `EmptyState`). RTL caret movement in
+parity item has started: progress indicators and `Skeleton` are done (decisions 116,
+117). **Next:** the rest of the feedback part (`Toast`, `Alert`/`Banner`, `EmptyState`). RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

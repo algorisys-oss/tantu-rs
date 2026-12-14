@@ -1,6 +1,6 @@
 # Skeleton
 
-- **Status:** Agreed (2026-12-14; decided by the agent while the user was away, review)
+- **Status:** Implemented (2026-12-14; decided by the agent while the user was away, review)
 - **Crates:** `tantu-widgets` (the widget), `examples/gallery` (a kitchen-sink card)
 - **Plan item:** Phase 5, "Widget set to zen-ui parity", part 1 (feedback): `Skeleton`
 - **Related:** [progress indicators](progress.md) (the same ticker pattern),

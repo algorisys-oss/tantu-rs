@@ -41,7 +41,7 @@ pub const SECTIONS: [&str; 13] = [
 
 /// The kitchen-sink cards, in page order: (card key, the widgets it shows, as sample keys
 /// `sink-<widget>`) (GALLERY-12).
-pub const SINK_CARDS: [(&str, &[&str]); 31] = [
+pub const SINK_CARDS: [(&str, &[&str]); 32] = [
     (
         "buttons",
         &["button", "icon_button", "tooltip", "overlay_portal"],
@@ -82,6 +82,7 @@ pub const SINK_CARDS: [(&str, &[&str]); 31] = [
             "spinner",
         ],
     ),
+    ("skeleton", &["skeleton_circle", "skeleton_line", "loaded"]),
     ("grid", &["data_grid"]),
     (
         "layout",
@@ -979,6 +980,7 @@ fn kitchen_sink_section() -> impl View {
             .child(clipboard_sink())
             .child(desktop_sink())
             .child(progress_sink())
+            .child(skeleton_sink())
             .child(sink_grid())
             .child(sink_layout())
             .child(sink_scrolling())
@@ -1308,6 +1310,70 @@ fn progress_sink() -> impl View {
                     )),
             ),
         echo(move || format!("Progress: {} %", (value.get() * 100.0).round())),
+    )
+}
+
+/// The skeleton card (GALLERY-60): two list rows as skeletons until "Loaded" is on.
+fn skeleton_sink() -> impl View {
+    let loaded = signal(false);
+    let row = |n: usize, name: &'static str, detail: &'static str| {
+        Show::new(
+            move || loaded.get(),
+            move || {
+                Row::new()
+                    .main_axis_size(MainAxisSize::Min)
+                    .spacing(12.0)
+                    .child(Text::new(&name[..1]).style(TextStyle::title()))
+                    .child(
+                        Column::new()
+                            .main_axis_size(MainAxisSize::Min)
+                            .cross_axis_alignment(CrossAxisAlignment::Start)
+                            .child(Text::new(name))
+                            .child(Text::new(detail)),
+                    )
+            },
+        )
+        .fallback(move || {
+            let keyed = |key: &str, view: Skeleton| -> AnyView {
+                if n == 0 {
+                    AnyView::new(Keyed::new(format!("sink-{key}"), view))
+                } else {
+                    AnyView::new(view)
+                }
+            };
+            Row::new()
+                .main_axis_size(MainAxisSize::Min)
+                .spacing(12.0)
+                .child(keyed("skeleton_circle", Skeleton::circle(40.0)))
+                .child(
+                    Column::new()
+                        .main_axis_size(MainAxisSize::Min)
+                        .cross_axis_alignment(CrossAxisAlignment::Start)
+                        .spacing(8.0)
+                        .child(keyed("skeleton_line", Skeleton::new().width(160.0)))
+                        .child(Skeleton::new().width(100.0).height(12.0)),
+                )
+        })
+    };
+    card(
+        "skeleton",
+        "Skeleton",
+        Column::new()
+            .cross_axis_alignment(CrossAxisAlignment::Start)
+            .spacing(12.0)
+            .child(
+                Row::new()
+                    .main_axis_size(MainAxisSize::Min)
+                    .spacing(8.0)
+                    .child(Text::new("Loaded"))
+                    .child(Keyed::new(
+                        "sink-loaded",
+                        Switch::new(loaded).on_change(move |v| loaded.set(v)),
+                    )),
+            )
+            .child(row(0, "Ada Lovelace", "Analytical Engine"))
+            .child(row(1, "Alan Turing", "Computable numbers")),
+        echo(move || if loaded.get() { "Loaded" } else { "Loading…" }.to_owned()),
     )
 }
 
