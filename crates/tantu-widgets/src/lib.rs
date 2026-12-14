@@ -28,6 +28,7 @@
 mod alert;
 mod bars;
 mod basic;
+mod card;
 mod combo_box;
 mod data_grid;
 mod date_picker;
@@ -74,6 +75,7 @@ mod util;
 pub use alert::{Alert, AlertSeverity, Banner};
 pub use bars::{StatusBar, Toolbar};
 pub use basic::{Button, Text};
+pub use card::{Card, CardVariant};
 pub use combo_box::ComboBox;
 pub use data_grid::{
     CellValue, DataGrid, DataSource, FnSource, GridColumn, GridEditError, RowFilter, SortState,
