@@ -124,8 +124,10 @@ impl Toast {
   button named by the built-in string `tantu-toast-close` ("Close") that dismisses the
   toast.
 - **WIDGETS-TOAST-06:** A toast fades in over 150 ms when shown and out over 150 ms when
-  dismissed, while the next one fades in; a dismissed toast takes no pointer events and no
-  accessibility node once it is dismissed.
+  dismissed, while the next one fades in. A dismissed toast stays in the tree while it
+  fades out (in an `AnimatedSwitcher`), so at once it stops being a `Status` node (it
+  becomes an unnamed group), and its action and close button do nothing (amended while
+  implementing, review: the draft said it takes no pointer events).
 - **WIDGETS-TOAST-07:** The toast is a `Status` node (a polite live region) named by its
   message, so screen readers announce it; its action and close button are buttons in it.
 - **THEME-04:** `ColorScheme::inverse_primary` is `0xFFD0BCFF` in `Theme::light()` and
