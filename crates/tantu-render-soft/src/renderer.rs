@@ -62,6 +62,10 @@ pub struct SoftRenderer {
     fast_clips: bool,
     /// Whether bounded layers are on (`docs/specs/scene/layers.md`).
     fast_layers: bool,
+    /// Whether glyphs are blended straight into the surface (`docs/specs/render-soft/glyphs.md`).
+    fast_glyphs: bool,
+    /// The last glyph color's bits and its [`glyph_sources`], kept between runs and frames.
+    glyph_sources: Box<([u32; 4], [[f32; 4]; 256])>,
     /// Per layer offscreen, the device box outside which it is transparent (`None`: all of it).
     layer_dirty: Vec<Option<DeviceBox>>,
     /// Work done by the last frame.
@@ -104,6 +108,8 @@ impl SoftRenderer {
             path_mask: None,
             fast_clips: true,
             fast_layers: true,
+            fast_glyphs: true,
+            glyph_sources: Box::new(([u32::MAX; 4], [[0.0; 4]; 256])),
             layer_dirty: Vec::new(),
             stats: FrameStats::default(),
             blur: blur::Scratch::default(),
@@ -146,8 +152,7 @@ impl SoftRenderer {
     /// path (`docs/specs/render-soft/glyphs.md`).
     #[doc(hidden)]
     pub fn set_glyph_fast_path(&mut self, on: bool) {
-        let _ = on;
-        todo!("RENDER-SOFT-35")
+        self.fast_glyphs = on;
     }
 
     /// Work done by the last `render`, for tests and measurements.
@@ -291,6 +296,8 @@ impl Renderer for SoftRenderer {
             fast_clips: self.fast_clips,
             clip_boxes: Vec::new(),
             fast_layers: self.fast_layers,
+            fast_glyphs: self.fast_glyphs,
+            glyph_sources: &mut self.glyph_sources,
             layer_dirty: &mut self.layer_dirty,
             layer_boxes: Vec::new(),
             stats: &mut self.stats,
@@ -464,6 +471,8 @@ struct FrameState<'a> {
     /// The device box of each open clip, outermost first.
     clip_boxes: Vec<DeviceBox>,
     fast_layers: bool,
+    fast_glyphs: bool,
+    glyph_sources: &'a mut ([u32; 4], [[f32; 4]; 256]),
     layer_dirty: &'a mut Vec<Option<DeviceBox>>,
     /// The dirty box of each open layer, outermost first (bounded layers only).
     layer_boxes: Vec<DeviceBox>,
@@ -506,6 +515,12 @@ impl FrameState<'_> {
             }
         });
         let (width, height) = (self.target.width() as i64, self.target.height() as i64);
+        // The run's source color at each coverage value, rebuilt when the color changes
+        // (RENDER-SOFT-35). `[u32::MAX; 4]` (NaN bits) never matches a clamped color.
+        let bits = [r, g, b, a].map(f32::to_bits);
+        if self.fast_glyphs && self.glyph_sources.0 != bits {
+            *self.glyph_sources = (bits, glyph_sources([r, g, b, a]));
+        }
         for glyph in glyphs {
             let mut p = tiny_skia::Point::from_xy(run.origin.x + glyph.x, run.origin.y + glyph.y);
             ts.map_point(&mut p);
@@ -519,6 +534,19 @@ impl FrameState<'_> {
             let y = p.y.round() as i64 + i64::from(mask.top);
             let (w, h) = (i64::from(mask.width), i64::from(mask.height));
             if x >= width || y >= height || x + w <= 0 || y + h <= 0 {
+                continue;
+            }
+            if self.fast_glyphs {
+                let target = match self.layer_depth.checked_sub(1) {
+                    Some(i) => &mut self.layers[i],
+                    None => &mut *self.target,
+                };
+                let clip = self
+                    .clip_depth
+                    .checked_sub(1)
+                    .map(|i| &self.clips[i])
+                    .or(self.base);
+                blend_glyph(target, clip, &mask, x, y, &self.glyph_sources.1);
                 continue;
             }
             let Some(mut pixmap) = Pixmap::new(mask.width, mask.height) else {
@@ -1337,6 +1365,88 @@ fn composite_area(pixmap: &mut Pixmap, dest: &mut Pixmap, layer: Layer, area: De
         dest.fill_rect(rect, &paint, Transform::identity(), None);
     }
     true
+}
+
+/// `v` (in 0..=255) rounded half to even, as tiny-skia's store does. Adding and removing 2^23
+/// rounds in the default rounding mode, which is to nearest, ties to even; unlike
+/// `f32::round_ties_even`, it needs no library call on targets without SSE 4.1.
+fn round_ties_even(v: f32) -> f32 {
+    const MAGIC: f32 = 8_388_608.0;
+    (v + MAGIC) - MAGIC
+}
+
+/// tiny-skia's factor from 8-bit channels to floats.
+const FACTOR: f32 = 1.0 / 255.0;
+
+/// For each coverage value, the pixel the old path puts in a glyph's pixmap for `color`
+/// (straight, channels in 0..=1), read back as tiny-skia's float pipeline reads it.
+fn glyph_sources([r, g, b, a]: [f32; 4]) -> [[f32; 4]; 256] {
+    let mut sources = [[0.0; 4]; 256];
+    for (coverage, source) in sources.iter_mut().enumerate() {
+        let alpha = a * coverage as f32 / 255.0;
+        let channel = |c: f32| (c * alpha * 255.0).round() as u8;
+        let alpha8 = (alpha * 255.0).round() as u8;
+        // A pixel that isn't valid premultiplied color stays transparent in the old path.
+        if let Some(src) =
+            PremultipliedColorU8::from_rgba(channel(r), channel(g), channel(b), alpha8)
+        {
+            *source =
+                [src.red(), src.green(), src.blue(), src.alpha()].map(|v| f32::from(v) * FACTOR);
+        }
+    }
+    sources
+}
+
+/// Blends `mask`'s coverage into `target` with its top-left at device pixel (`x`, `y`),
+/// through `clip`, with `sources` from [`glyph_sources`]: the same arithmetic as drawing the
+/// glyph's pixmap source-over with tiny-skia (whose `draw_pixmap` runs its float pipeline: a
+/// gather, the clip mask, source-over, a store rounding half to even), without the pixmap
+/// (RENDER-SOFT-35, -36).
+fn blend_glyph(
+    target: &mut Pixmap,
+    clip: Option<&Mask>,
+    mask: &tantu_text::GlyphMask,
+    x: i64,
+    y: i64,
+    sources: &[[f32; 4]; 256],
+) {
+    let (tw, th) = (i64::from(target.width()), i64::from(target.height()));
+    let (mw, mh) = (i64::from(mask.width), i64::from(mask.height));
+    let (x0, x1) = (x.max(0), (x + mw).min(tw));
+    let (y0, y1) = (y.max(0), (y + mh).min(th));
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let clip = clip.map(|m| m.data());
+    let stride = tw as usize;
+    let data = target.data_mut();
+    for py in y0..y1 {
+        let row = ((py - y) * mw) as usize;
+        for px in x0..x1 {
+            let coverage = mask.coverage[row + (px - x) as usize];
+            if coverage == 0 {
+                continue;
+            }
+            let index = py as usize * stride + px as usize;
+            let mut src = sources[usize::from(coverage)];
+            if let Some(clip) = clip {
+                match clip[index] {
+                    0 => continue,
+                    255 => {}
+                    m => {
+                        let m = f32::from(m) / 255.0;
+                        src = src.map(|v| v * m);
+                    }
+                }
+            }
+            let inv = 1.0 - src[3];
+            let dst = &mut data[index * 4..index * 4 + 4];
+            for (d, s) in dst.iter_mut().zip(src) {
+                let v = f32::from(*d) * FACTOR * inv + s;
+                *d = round_ties_even(v.clamp(0.0, 1.0) * 255.0) as u8;
+            }
+        }
+    }
 }
 
 /// Makes `area` of `pixmap` transparent.

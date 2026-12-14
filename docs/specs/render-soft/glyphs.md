@@ -1,6 +1,6 @@
 # Glyph compositing in the software renderer
 
-- **Status:** Agreed (2026-12-14; the user said "continue" on the three proposals)
+- **Status:** Implemented (agreed 2026-12-14, when the user said "continue" on the three proposals)
 - **Crate:** `tantu-render-soft`
 - **Plan item:** Phase 5, "Damage tracking and partial repaint; layer caching; GPU texture
   atlas tuning", the "glyph-atlas and texture-atlas tuning" part
@@ -63,6 +63,15 @@ Pixels with zero coverage, or zero mask, are skipped (they leave `d` unchanged i
 paths). The loop allocates nothing. If a draw can't be matched to the same arithmetic
 (none is known), it keeps the old path.
 
+**Found while implementing:** tiny-skia's `draw_pixmap` doesn't run its 8-bit pipeline:
+its `Gather` stage exists only in the float pipeline. So the blend follows the float steps
+instead: the source read as `u8 · (1/255)`, the mask as `m / 255`, source-over as
+`d · (1/255) · (1 − s_alpha) + s`, and the store clamped, times 255, rounded half to even
+(as tiny-skia rounds with SSE, NEON and its scalar fallback alike). Rounding uses
+`(v + 2^23) − 2^23`, exact for 0..=255 and free of a library call on targets without
+SSE 4.1. The source color at each of the 256 coverage values is a table built when the run
+color changes and kept between runs and frames (most runs share a color).
+
 ## Scope
 
 In scope: the direct blend, a hidden switch to compare it with the old path, tests and the
@@ -103,6 +112,20 @@ impl SoftRenderer {
 Target, measured with the same script on the Data grid frame: glyph runs under 1 ms of a
 software frame (from 3.5–4.3 ms), and no allocation per glyph. The result goes into this
 spec and `PLAN.md`'s budgets table.
+
+**Measured** (2026-12-14, release, 1280 × 720): each frame's glyph runs alone, with their
+clips and transforms, on a white frame, minus the same frame without them; three rounds,
+direct blending off and on in one process:
+
+| Frame | Glyphs | Before | After |
+|---|---|---|---|
+| Buttons | 262 | 0.83–0.85 ms | 0.24–0.25 ms |
+| Data grid | 748 | 2.10–2.15 ms | 0.44–0.61 ms |
+| Kitchen sink | 335 | 1.12–1.20 ms | 0.27–0.36 ms |
+
+(The 3.5–4.3 ms in Purpose came from a busier machine; the in-process comparison is the
+fair one.) Text now costs about a quarter of what it did, and the renderer allocates once
+(the color table), not per glyph.
 
 ## Open questions
 

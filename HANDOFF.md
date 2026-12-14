@@ -3,9 +3,17 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
+
+- **Software glyph compositing is done** (decision 115, the first part of "glyph-atlas and
+  texture-atlas tuning"). Measured first: the glyph atlas is small and cheap in normal use
+  and no measured frame draws images, but the software renderer built a pixmap and ran a
+  tiny-skia draw per glyph. Glyphs are now blended straight into the surface with
+  tiny-skia's float arithmetic, pixel-identical: Data grid text 2.1 → 0.5 ms. Zooming text
+  and an image atlas wait for a use case. **Committed on `phase5/glyphs`, not pushed or
+  merged yet.** Bounded layers (below) passed CI on all six jobs (run 49282814295).
 
 - **Bounded layers are done** (decision 114, Phase 5 item 1 part 3b). Measured first: a
   layer cleared and composited the whole window, so one 100 × 100 layer added 6–7 ms to a
@@ -1552,6 +1560,23 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     Intel Vulkan, lavapipe, GL and soft, hidden `set_layer_fast_paths` and two `FrameStats`
     fields. Small layer: 9.6 → 2.0 ms software (Buttons), fade frame 8–9 → 0.8–1.1 ms;
     whole-page layers unchanged. No new crate, edge or dependency.
+115. **Software glyph compositing** (2026-12-14, spec `docs/specs/render-soft/glyphs.md`;
+    the user chose "glyph and texture atlas tuning", then said "continue" on the three
+    proposals). Measured first: the wgpu glyph atlas held about 190 masks over a 400-step
+    grid scroll and its planning takes 0.34 ms; no measured frame draws images; a cold wgpu
+    frame takes 34–49 ms without text (first use of pipelines, noted under the cold-start
+    budget). Zooming text rasterizes every glyph each frame (17–20 ms a frame) and refills
+    the atlas, which only size snapping or scaled masks would fix. So the item was split:
+    software glyph compositing (this), text whose size changes every frame, and an image
+    texture atlas (both waiting for a use case). The software renderer drew each glyph as a
+    new pixmap through `draw_pixmap`; it now blends coverage into the surface through the
+    clip mask with tiny-skia's float pipeline arithmetic (found while implementing:
+    `Gather` has no 8-bit stage), rounding half to even with `(v + 2^23) − 2^23`, and a
+    per-color table of 256 source values kept between runs. Pixel-identical over every
+    reference Scene at scales 1, 1.5 and 2 and a stress Scene (alpha, non-finite channels,
+    edges, overlap, rounded clip, layer with overlay, rotation, fractional scale); hidden
+    `set_glyph_fast_path`. Glyph runs: Data grid 2.1 → 0.44–0.61 ms, Buttons 0.84 → 0.25
+    ms, Kitchen sink 1.13 → 0.27–0.36 ms. No new crate, edge or dependency.
 
 ## Commit log
 
@@ -2217,7 +2242,10 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `6e8e922` | impl: cheap clips (scissors, bounded masks, merged render passes); PLAN.md part 3a ticked, budgets rows |
 | `2ac5ab4` | spec: bounded layers in the renderers agreed (RENDER-CONF-16, RENDER-SOFT-33..34, RENDER-WGPU-30..31); PLAN.md part 3b split |
 | `cf8682d` | test: bounded layers, the layer_reuse reference Scene and golden + 4 failing tests |
-| _this commit_ | impl: bounded layers (dirty boxes, bounded tint/composite/clear in both renderers); PLAN.md part 3b ticked, budgets row |
+| `268cba1` | impl: bounded layers (dirty boxes, bounded tint/composite/clear in both renderers); PLAN.md part 3b ticked, budgets row |
+| `7c5a6e6` | spec: software glyph compositing agreed (RENDER-SOFT-35..36); PLAN.md atlas item split |
+| `5d552e8` | test: software glyph compositing, 2 failing tests |
+| _this commit_ | impl: software glyph compositing (direct float blend, per-color source table); PLAN.md ticked, budgets row |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2229,10 +2257,10 @@ and OS file drops. The rich clipboard, native dialogs/notifications, native menu
 **Phase 4 is complete** (2026-10-16). **Phase 5 has started**: the first item is split in
 four (PLAN.md), and part 1 is done: damage from Scene diffs plus partial repaint in the
 software renderer (decision 109), and part 2, partial repaint in the wgpu renderer
-(decision 112), part 3a, cheap clips (decision 113), and part 3b, bounded layers
-(decision 114). **Next:** glyph-atlas and texture-atlas tuning (the last open part of item 1;
-3c, retained layer textures, waits for a use case), or the zen-ui parity item (part 1:
-feedback widgets); ask the user which. RTL caret movement in
+(decision 112), part 3a, cheap clips (decision 113), part 3b, bounded layers
+(decision 114), and software glyph compositing (decision 115). Item 1's open parts all
+wait for a use case (retained layer textures, zooming text, an image atlas). **Next:** the
+zen-ui parity item (part 1: feedback widgets), or the profiling overlay; ask the user which. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

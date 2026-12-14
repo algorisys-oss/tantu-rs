@@ -213,7 +213,7 @@ faster or more portable without changing how apps are written.
   - [x] bounded layers: layer offscreens cleared, tinted and composited only over what was drawn into them (spec `docs/specs/scene/layers.md`; a 100 × 100 layer added 6–7 ms to a software frame, now within noise)
   - [ ] retained layer textures (keep a layer's content between frames while only its opacity changes; waits for a use case)
   - [ ] glyph-atlas and texture-atlas tuning, in parts (measured first: the glyph atlas stays small and cheap in normal use, and no measured frame draws images):
-    - [ ] software glyph compositing: blend each glyph's coverage straight into the surface instead of a pixmap and a draw call per glyph (spec `docs/specs/render-soft/glyphs.md`; text is 3.5–4.3 ms of the software Data grid frame)
+    - [x] software glyph compositing: blend each glyph's coverage straight into the surface instead of a pixmap and a draw call per glyph (spec `docs/specs/render-soft/glyphs.md`; Data grid text 2.1 → 0.5 ms)
     - [ ] text whose size changes every frame (a zoom rasterizes every glyph each frame and refills the atlas; waits for a use case)
     - [ ] image texture atlas (waits for an image-heavy screen to measure)
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
@@ -273,6 +273,7 @@ before merging, or raise the budget in this table with the reason in the commit 
 | Gallery Data grid frame (82 clips), software, 1280 × 720 | 5.54 ms | 12 ms | one-off measurement, `docs/specs/scene/clips.md` (no bench yet) |
 | Gallery Data grid frame (82 clips), wgpu CPU, 1280 × 720 | 1.76 ms (Intel Iris Xe) | 4 ms | same |
 | Fade frame of a 100 × 100 layer, partial repaint, software, 1280 × 720 | 0.8–1.1 ms | 2 ms | one-off measurement, `docs/specs/scene/layers.md` (no bench yet) |
+| Gallery Data grid glyph runs (748 glyphs), software, 1280 × 720 | 0.44–0.61 ms | 1.2 ms | one-off measurement, `docs/specs/render-soft/glyphs.md` (no bench yet) |
 
 ### Reactive core
 
