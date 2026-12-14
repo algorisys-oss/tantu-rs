@@ -234,6 +234,57 @@ faster or more portable without changing how apps are written.
 - Full IME (CJK) and RTL text in TextField
 - Every widget has tests + goldens; CI green on all three OSes
 
+## Performance budgets
+
+A budget is an upper limit for a measurement. Going over a budget is a bug: find the cause
+before merging, or raise the budget in this table with the reason in the commit message.
+
+- Measurements are taken locally on the reference laptop (Intel Core i5-1235U, Linux,
+  release build). GitHub CI runs no benchmarks.
+- Frame-work numbers are criterion medians per step.
+- A budget is about twice the recorded measurement, unless this plan already set a target.
+- When a measurement changes, update its row and the spec it comes from.
+
+### Frame work
+
+| Scenario | Measured | Budget | Source |
+|---|---|---|---|
+| Full layout, 10 000 render objects | 635 µs | 1 ms (Phase 2 target) | `cargo bench -p tantu-layout`, `docs/specs/layout/benchmarks.md` |
+| Relayout of one leaf among 10 000 | 7.5 µs | 15 µs | same |
+| One row with 10 000 children | 1.22 ms | 2.5 ms | same |
+| 10 000 paragraphs, measure-cache hits | 3.18 ms | 6.5 ms | same |
+| DataGrid 1 000 000 × 20, one-row wheel step, 1280 × 720 | 0.79–1.59 ms | 8 ms (half a 60 Hz frame; the rest is the renderer's) | `cargo bench -p tantu-widgets`, `docs/specs/widgets/data-grid.md` |
+| Scene diff, 10 000 elements, one changed | 0.47 ms | 1 ms, and under 10 % of the full paint | one-off measurement, `docs/specs/scene/damage.md` (no bench yet) |
+| Partial software repaint of that change, 1280 × 720 | 0.58 ms | 1.2 ms | same |
+| Full software repaint of that Scene, 1280 × 720 | 16.3 ms | 33 ms | same |
+
+### Reactive core
+
+Measured 2026-09-30 with Rust 1.85 (`cargo bench -p tantu-reactive`,
+`docs/specs/reactive/benchmarks.md`).
+
+| Scenario, n = 1 000 | Measured | Budget |
+|---|---|---|
+| Signal read and write, one round trip | 29 ns | 60 ns |
+| Create and dispose n signals, memos and effects | 881 µs | 1.8 ms |
+| Fan-out: one signal, n dependents | 72 µs | 150 µs |
+| Diamond | 102 µs | 200 µs |
+| Deep chain of n memos | 108 µs | 220 µs |
+| Scope churn | 853 µs | 1.7 ms |
+
+### Native window
+
+These need a real window and a compositor, so they are measured by hand. None of them has
+been measured yet.
+
+| Measurement | Measured | Budget |
+|---|---|---|
+| Time from `App::run` to the first frame on screen (`examples/counter`) | not yet | 300 ms (0.1 criterion) |
+| Frames drawn while the window is idle for 5 seconds | not yet | 0 |
+| Redraw cadence p95 while scrolling (`examples/data-grid-stress`, wgpu) | not yet | 16.7 ms (60 fps, 0.1 criterion) |
+| Memory of an idle 800 × 600 `examples/counter` window | not yet | set after the first measurement |
+| Size of the stripped release `examples/counter` binary | not yet | set after the first measurement |
+
 ## Risks
 
 - **Scope.** A full UI toolkit takes years. Mitigate by staying phase-disciplined and building on

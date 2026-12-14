@@ -1458,6 +1458,13 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     target. Measured with 10 000 elements: diff 0.47 ms, full software paint 16.3 ms,
     partial paint 0.58 ms. The wgpu renderer still repaints fully, which the contract
     allows (part 2). No new crate, edge or dependency.
+110. **Performance budgets** (2026-12-14, PLAN.md "Performance budgets"; the user said "ok"
+    after reviewing cpui's budget table). Going over a budget is a bug: find the cause or
+    raise the budget with the reason in the commit message. Budgets are about twice the
+    recorded measurement unless PLAN.md already set a target; measurements stay local on
+    the reference laptop. Native-window rows (cold start, idle frames, cadence, idle memory,
+    binary size) are not measured yet. Follow-ups: a bench target for the damage numbers,
+    re-running the reactive baselines on Rust 1.88.
 
 ## Commit log
 
@@ -2103,7 +2110,8 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `6078dec` | test: RENDER-HEADLESS-04 compares the shared counts |
 | `2feec19` | test: RENDER-SOFT-30 recolors one draw command at a time |
 | `39a008a` | test: damage tests pass clippy |
-| _this commit_ | impl: Scene::diff_damage, repainted_pixels, partial repaint in the software renderer, headless damage area, the runner's previous Scene; PLAN.md part 1 ticked |
+| `9aff071` | impl: Scene::diff_damage, repainted_pixels, partial repaint in the software renderer, headless damage area, the runner's previous Scene; PLAN.md part 1 ticked |
+| _this commit_ | docs: performance budgets table in PLAN.md (frame work, reactive core, native window), modelled on cpui's |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
