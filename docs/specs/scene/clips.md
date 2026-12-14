@@ -151,8 +151,11 @@ pub struct FrameStats {
   Scene, at scale factors 1, 1.5 and 2, pixel-identically to the same renderer with them
   off; partial repaints (RENDER-WGPU-22) still equal full ones.
 - **RENDER-WGPU-28:** A pixel-aligned rectangle clip builds no mask; a clip that isn't
-  pixel-aligned builds one whose `mask_pixels` is at most twice its box area; a rotated
-  clip is not pixel-aligned.
+  pixel-aligned builds one whose `mask_pixels` is at most twice its box area, where the
+  box is widened by 2 device pixels on every side for the shaders' anti-aliasing (as
+  partial repaint's damage is, RENDER-WGPU-20), or is the whole target for a transform
+  stretched more than 4:1 (RENDER-WGPU-26); a rotated clip is not pixel-aligned
+  (amendment found while implementing, review).
 - **RENDER-WGPU-29:** Consecutive draws on one target share a render pass: a Scene of 50
   cells, each a pixel-aligned rectangle clip holding a fill and a glyph run, renders in at
   most 3 passes (the clears and one draw pass), and with the fast paths off in more than 100.
