@@ -36,6 +36,7 @@ mod directionality;
 mod divider;
 mod dock;
 mod drag_and_drop;
+mod empty_state;
 mod file_drop;
 mod focus_scope;
 mod form;
@@ -86,6 +87,7 @@ pub use dock::{
     DockTarget, DockView, PanelId,
 };
 pub use drag_and_drop::{DragTarget, Draggable};
+pub use empty_state::EmptyState;
 pub use file_drop::FileDropTarget;
 pub use focus_scope::FocusScope;
 pub use form::{AutovalidateMode, Form, FormController, TextFormField, Validator, validators};
