@@ -127,6 +127,8 @@ fn render_wgpu_04_report_and_zero_size() {
     let report = renderer.render(&s, &res).unwrap();
     let mut expected = RenderReport::for_scene(&s, &res, &|k| k == CustomKind(1));
     expected.missing_fonts += 2;
+    // The shared counts; `repainted_pixels` is a measurement (SCENE-RENDER-09, RENDER-WGPU-24).
+    expected.repainted_pixels = report.repainted_pixels;
     assert_eq!(report, expected);
     assert!(
         is_blank(&renderer.snapshot().unwrap()),
