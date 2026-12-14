@@ -65,13 +65,14 @@ fn render_wgpu_28_masks_only_where_needed() {
     .expect("an adapter");
     assert_eq!(moved.masks_built, 0);
 
-    // Fractional edges: one mask, written only in its box (10..41 × 10..31).
+    // Fractional edges: one mask, written only in its box (10..41 × 10..31, widened by 2
+    // device pixels: 8..43 × 8..33).
     let fractional =
         one_clip(Affine::IDENTITY, Clip::Rect(r(10.5, 10.25, 30.0, 20.5))).expect("an adapter");
     assert_eq!(fractional.masks_built, 1);
     assert!(fractional.mask_pixels > 0);
     assert!(
-        fractional.mask_pixels <= 2 * 31 * 21,
+        fractional.mask_pixels <= 2 * 35 * 25,
         "{}",
         fractional.mask_pixels
     );
