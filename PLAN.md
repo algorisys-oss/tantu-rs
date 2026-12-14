@@ -209,7 +209,7 @@ faster or more portable without changing how apps are written.
 - [ ] Damage tracking and partial repaint; layer caching; GPU texture atlas tuning, in parts:
   - [x] damage from Scene diffs by element id; partial repaint in the software renderer (spec `docs/specs/scene/damage.md`)
   - [x] partial repaint in the wgpu renderer (a retained target) (spec `docs/specs/render-wgpu/partial-repaint.md`); compositor damage waits for wgpu to support it
-  - [ ] cheap clips: pixel-aligned rectangle clips as scissors, bounded clip masks, fewer wgpu render passes (spec `docs/specs/scene/clips.md`; clips dominate the gallery's Data grid frame: 43 ms software, 21 ms wgpu CPU)
+  - [x] cheap clips: pixel-aligned rectangle clips as scissors, bounded clip masks, fewer wgpu render passes (spec `docs/specs/scene/clips.md`; clips dominate the gallery's Data grid frame: 43 ms software, 21 ms wgpu CPU)
   - [ ] layer caching (retained `Layer` offscreens, for opacity fades and similar)
   - [ ] glyph-atlas and texture-atlas tuning
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
@@ -266,6 +266,8 @@ before merging, or raise the budget in this table with the reason in the commit 
 | Partial software repaint of that change, 1280 × 720 | 0.58 ms | 1.2 ms | same |
 | Full software repaint of that Scene, 1280 × 720 | 16.3 ms | 33 ms | same |
 | Partial wgpu frame, CPU, one of 10 000 elements changed, 1280 × 720 | 0.565 ms (Intel Iris Xe) | 75 % of a full frame (0.813 ms) | one-off measurement, `docs/specs/render-wgpu/partial-repaint.md` (no bench yet) |
+| Gallery Data grid frame (82 clips), software, 1280 × 720 | 5.54 ms | 12 ms | one-off measurement, `docs/specs/scene/clips.md` (no bench yet) |
+| Gallery Data grid frame (82 clips), wgpu CPU, 1280 × 720 | 1.76 ms (Intel Iris Xe) | 4 ms | same |
 
 ### Reactive core
 

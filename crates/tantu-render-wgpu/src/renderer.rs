@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use tantu_core::{Affine, Color, Rect};
 use tantu_scene::{
-    BorderRadius, BoxShadow, Clip, Command, CustomKind, FontData, FontId, Glyph, GlyphRun,
-    ImageData, ImageDraw, ImageId, ImageSampling, Layer, RenderError, RenderReport, Renderer,
-    Resources, RoundedRect, Scene,
+    BorderRadius, BoxShadow, Clip, Command, CustomKind, FontData, FontId, FrameStats, Glyph,
+    GlyphRun, ImageData, ImageDraw, ImageId, ImageSampling, Layer, RenderError, RenderReport,
+    Renderer, Resources, RoundedRect, Scene,
 };
 use tantu_text::{GlyphMask, GlyphRasterizer};
 
@@ -167,6 +167,10 @@ pub struct WgpuRenderer {
     mask_rects: Option<Vec<[u32; 4]>>,
     /// Bytes written into the full mask and the target during a partial repaint (reused).
     fill_bytes: Vec<u8>,
+    /// Whether the clip fast paths and pass merging are on (`docs/specs/scene/clips.md`).
+    fast_clips: bool,
+    /// Work done by the last frame.
+    stats: FrameStats,
 }
 
 /// Starting side of the glyph atlas, in texels.
@@ -468,6 +472,8 @@ impl WgpuRenderer {
             damage_rects: Vec::new(),
             mask_rects: None,
             fill_bytes: Vec::new(),
+            fast_clips: true,
+            stats: FrameStats::default(),
         }
     }
 
@@ -489,14 +495,13 @@ impl WgpuRenderer {
     /// default) or off, so tests can compare against the old path (`docs/specs/scene/clips.md`).
     #[doc(hidden)]
     pub fn set_clip_fast_paths(&mut self, on: bool) {
-        let _ = on;
-        todo!("RENDER-WGPU-27")
+        self.fast_clips = on;
     }
 
     /// Work done by the last `render`, for tests and measurements.
     #[doc(hidden)]
-    pub fn last_frame_stats(&self) -> tantu_scene::FrameStats {
-        todo!("RENDER-WGPU-27")
+    pub fn last_frame_stats(&self) -> FrameStats {
+        self.stats
     }
 
     /// An offscreen target's pixels as straight-alpha RGBA8, read back from the GPU. `None` for
@@ -734,6 +739,7 @@ impl Renderer for WgpuRenderer {
         scene: &Scene,
         resources: &Resources,
     ) -> Result<RenderReport, RenderError> {
+        self.stats = FrameStats::default();
         if self.width == 0 || self.height == 0 {
             return Ok(RenderReport::default());
         }
@@ -770,6 +776,7 @@ impl WgpuRenderer {
         loop {
             let mut attempt_report = *report;
             let mut plan = Plan::new(self.scale_factor, (self.width, self.height));
+            plan.fast = self.fast_clips;
             plan.damage.extend_from_slice(damage);
             plan.walk(scene, resources, self, &mut attempt_report);
             if !plan.atlas_full || attempt >= 4 || !self.make_atlas_room(attempt == 0) {
@@ -906,7 +913,17 @@ impl WgpuRenderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("tantu frame"),
         });
+        let passes = std::cell::Cell::new(0u32);
+        for op in &plan.ops {
+            if let Op::Clip { area, .. } = op {
+                let pixels = u64::from(area[2] - area[0]) * u64::from(area[3] - area[1]);
+                self.stats.masks_built += 1;
+                self.stats.paths_rasterized += 1;
+                self.stats.mask_pixels += 2 * pixels;
+            }
+        }
         if !partial {
+            passes.set(2);
             clear(&mut encoder, main_view, wgpu::Color::TRANSPARENT);
             clear(&mut encoder, &full_mask.view, wgpu::Color::WHITE);
             self.mask_rects = None;
@@ -920,6 +937,7 @@ impl WgpuRenderer {
                         device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                             label: Some("tantu close mask"),
                         });
+                    passes.set(passes.get() + 1);
                     clear(&mut closing, &full_mask.view, wgpu::Color::BLACK);
                     queue.submit([closing.finish()]);
                 }
@@ -962,10 +980,30 @@ impl WgpuRenderer {
             glyph_buffer: self.glyph_buffer.buffer.as_ref(),
             atlas: self.atlas.as_ref().map(|a| &a.bind_group),
             size: (self.width, self.height),
+            passes: &passes,
         };
-        for op in &plan.ops {
-            encode.op(&mut encoder, op, device, queue, &mut self.handlers);
+        let mut i = 0;
+        while i < plan.ops.len() {
+            // Consecutive draws on one target share a render pass (RENDER-WGPU-29).
+            if let (true, Some(target)) = (self.fast_clips, plan.ops[i].draw_target()) {
+                let end = plan.ops[i..]
+                    .iter()
+                    .position(|op| op.draw_target() != Some(target))
+                    .map_or(plan.ops.len(), |n| i + n);
+                encode.draws(&mut encoder, target, &plan.ops[i..end]);
+                i = end;
+            } else {
+                encode.op(
+                    &mut encoder,
+                    &plan.ops[i],
+                    device,
+                    queue,
+                    &mut self.handlers,
+                );
+                i += 1;
+            }
         }
+        self.stats.passes = passes.get();
         // A window with a retained target shows all of it (RENDER-WGPU-25).
         if let (
             Some(frame),
@@ -1024,30 +1062,38 @@ enum Surface {
 enum Op<'s> {
     /// Clear a layer texture to transparent.
     ClearLayer(usize),
-    /// Draw shape instances `start..end` with mask `mask` (0 = no clip).
+    /// Draw shape instances `start..end` with mask `mask` (0 = no clip), inside `scissor`.
     Shapes {
         target: Surface,
         mask: usize,
+        scissor: [u32; 4],
         start: u32,
         end: u32,
     },
-    /// Draw glyph instances `start..end` from the atlas with mask `mask`.
+    /// Draw glyph instances `start..end` from the atlas with mask `mask`, inside `scissor`.
     Glyphs {
         target: Surface,
         mask: usize,
+        scissor: [u32; 4],
         start: u32,
         end: u32,
     },
-    /// Draw one image instance.
+    /// Draw one image instance, inside `scissor`.
     Image {
         target: Surface,
         mask: usize,
+        scissor: [u32; 4],
         instance: u32,
         image: ImageId,
         linear: bool,
     },
-    /// Build clip mask `depth` (≥ 1) from its parent and full-screen instance `instance`.
-    Clip { depth: usize, instance: u32 },
+    /// Build clip mask `depth` (≥ 1) from its parent and full-screen instance `instance`,
+    /// only inside `area` (device pixels `[left, top, right, bottom]`).
+    Clip {
+        depth: usize,
+        instance: u32,
+        area: [u32; 4],
+    },
     /// Apply an overlay color to a layer.
     Overlay { layer: usize, instance: u32 },
     /// Composite a layer onto the surface below it.
@@ -1075,6 +1121,18 @@ enum Scope {
     Layer(Layer),
 }
 
+impl Op<'_> {
+    /// The target of a draw op (shapes, glyphs, images); `None` for other ops.
+    fn draw_target(&self) -> Option<Surface> {
+        match *self {
+            Op::Shapes { target, .. } | Op::Glyphs { target, .. } | Op::Image { target, .. } => {
+                Some(target)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The frame's operations and instance data.
 struct Plan<'s> {
     scale: f32,
@@ -1089,10 +1147,16 @@ struct Plan<'s> {
     transform: Affine,
     transforms: Vec<Affine>,
     scopes: Vec<Scope>,
+    /// The number of open clips that build a mask (the current mask's depth).
     clip_depth: usize,
     layer_depth: usize,
-    /// Device-space bounding box of the open clips, per clip depth (index 0: no clip).
+    /// Device-space bounding box of the open clips, per open clip (index 0: no clip).
     clip_boxes: Vec<Option<Rect>>,
+    /// Per open clip, whether it built a mask, and the scissor of draws inside it
+    /// (`[left, top, right, bottom]`; bottom entry: the whole target).
+    clip_scopes: Vec<(bool, [u32; 4])>,
+    /// Whether the clip fast paths are on (`docs/specs/scene/clips.md`).
+    fast: bool,
     max_mask_depth: usize,
     max_layer_depth: usize,
     /// The damaged device rects of a partial repaint; empty for a full one. Draws missing
@@ -1120,6 +1184,8 @@ impl<'s> Plan<'s> {
             clip_depth: 0,
             layer_depth: 0,
             clip_boxes: vec![None],
+            clip_scopes: vec![(false, [0, 0, size.0, size.1])],
+            fast: true,
             max_mask_depth: 0,
             max_layer_depth: 0,
             damage: Vec::new(),
@@ -1174,6 +1240,8 @@ impl<'s> Plan<'s> {
                 _ if !self.damage.is_empty() && stretched(self.transform) => {
                     self.needs_full = true;
                 }
+                // A draw whose bounds miss the open clip's scissor would be cut away entirely.
+                draw if self.fast && self.misses_scissor(scene, draw) => {}
                 Command::Fill { shape, color } => self.fill(shape, *color),
                 Command::Stroke {
                     shape,
@@ -1272,15 +1340,16 @@ impl<'s> Plan<'s> {
                 color[2],
                 color[3],
             ]);
-            let (target, mask_depth) = (self.surface(), self.clip_depth);
+            let (target, mask_depth, scissor) = (self.surface(), self.clip_depth, self.scissor());
             if let Some(Op::Glyphs {
                 target: t,
                 mask: m,
+                scissor: sc,
                 end,
                 ..
             }) = self.ops.last_mut()
             {
-                if *t == target && *m == mask_depth && *end == start {
+                if *t == target && *m == mask_depth && *sc == scissor && *end == start {
                     *end = start + 1;
                     continue;
                 }
@@ -1288,6 +1357,7 @@ impl<'s> Plan<'s> {
             self.ops.push(Op::Glyphs {
                 target,
                 mask: mask_depth,
+                scissor,
                 start,
                 end: start + 1,
             });
@@ -1307,7 +1377,7 @@ impl<'s> Plan<'s> {
 
     /// The current clip's bounding box as an integer scissor rect.
     fn clip_box(&self) -> Option<[u32; 4]> {
-        let b = self.clip_boxes.get(self.clip_depth).copied().flatten()?;
+        let b = self.clip_boxes.last().copied().flatten()?;
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let l = b.left.clamp(0.0, w).floor();
         let t = b.top.clamp(0.0, h).floor();
@@ -1353,21 +1423,80 @@ impl<'s> Plan<'s> {
             r.bottom_right,
             r.bottom_left,
         ]);
-        let parent = self.clip_boxes.get(self.clip_depth).copied().flatten();
+        let parent = self.clip_boxes.last().copied().flatten();
         let own = ts.transform_rect_bbox(rect);
         let bbox = match parent {
             Some(p) => p.intersect(own).unwrap_or(Rect::ZERO),
             None => own,
         };
+        self.clip_boxes.push(Some(bbox));
+        self.scopes.push(Scope::Clip);
+        let full = [0, 0, self.size.0, self.size.1];
+        let parent_scissor = self.clip_scopes.last().map_or(full, |s| s.1);
+        if !self.fast {
+            // The old path: a whole mask per clip.
+            self.clip_depth += 1;
+            self.max_mask_depth = self.max_mask_depth.max(self.clip_depth);
+            self.clip_scopes.push((true, full));
+            self.ops.push(Op::Clip {
+                depth: self.clip_depth,
+                instance,
+                area: full,
+            });
+            return;
+        }
+        // A rectangle on whole device pixels: a scissor, no mask (pixel-identical, since
+        // the clip's coverage is exactly 0 or 1 there).
+        let square = shape.radii == BorderRadius::default();
+        if square && ts.inverse().is_some() && pixel_aligned(ts, rect) {
+            let r = ts.transform_rect_bbox(rect);
+            let scissor = intersect_box(parent_scissor, round_box(r, f32::round, self.size));
+            self.full.truncate(instance as usize * FULL_FLOATS);
+            self.clip_scopes.push((false, scissor));
+            return;
+        }
+        // Any other clip: a mask, built and read only inside its box (widened for the
+        // shaders' anti-aliasing, or the whole target past a 4:1 stretch).
+        let device_bbox = ts.transform_rect_bbox(rect);
+        let own_box = if stretched(ts) || ts.inverse().is_none() {
+            full
+        } else {
+            let wide = Rect::from_ltrb(
+                device_bbox.left - AA_REACH,
+                device_bbox.top - AA_REACH,
+                device_bbox.right + AA_REACH,
+                device_bbox.bottom + AA_REACH,
+            );
+            round_box(wide, f32::floor, self.size)
+        };
+        let area = intersect_box(parent_scissor, own_box);
         self.clip_depth += 1;
         self.max_mask_depth = self.max_mask_depth.max(self.clip_depth);
-        self.clip_boxes.truncate(self.clip_depth);
-        self.clip_boxes.push(Some(bbox));
-        self.ops.push(Op::Clip {
-            depth: self.clip_depth,
-            instance,
-        });
-        self.scopes.push(Scope::Clip);
+        self.clip_scopes.push((true, area));
+        if area[2] > area[0] && area[3] > area[1] {
+            self.ops.push(Op::Clip {
+                depth: self.clip_depth,
+                instance,
+                area,
+            });
+        }
+    }
+
+    /// The scissor of draws in the open clip.
+    fn scissor(&self) -> [u32; 4] {
+        self.clip_scopes
+            .last()
+            .map_or([0, 0, self.size.0, self.size.1], |s| s.1)
+    }
+
+    /// Whether `draw`'s bounds miss the open clip's scissor (or it is empty).
+    fn misses_scissor(&self, scene: &Scene, draw: &Command) -> bool {
+        let s = self.scissor();
+        if s[2] <= s[0] || s[3] <= s[1] {
+            return true;
+        }
+        s != [0, 0, self.size.0, self.size.1]
+            && misses(&[s], self.transform, self.scale, scene, draw)
     }
 
     fn pop(&mut self) {
@@ -1376,8 +1505,14 @@ impl<'s> Plan<'s> {
                 self.transform = self.transforms.pop().unwrap_or(Affine::IDENTITY);
             }
             Some(Scope::Clip) => {
-                self.clip_depth = self.clip_depth.saturating_sub(1);
-                self.clip_boxes.truncate(self.clip_depth + 1);
+                if self.clip_scopes.len() > 1 {
+                    if let Some((true, _)) = self.clip_scopes.pop() {
+                        self.clip_depth = self.clip_depth.saturating_sub(1);
+                    }
+                }
+                if self.clip_boxes.len() > 1 {
+                    self.clip_boxes.pop();
+                }
                 // A later clip at this depth rebuilds the mask; nothing to do on the GPU.
             }
             Some(Scope::Layer(layer)) => self.pop_layer(layer),
@@ -1465,15 +1600,16 @@ impl<'s> Plan<'s> {
             margin,
             0.0,
         ]);
-        let (target, mask) = (self.surface(), self.clip_depth);
+        let (target, mask, scissor) = (self.surface(), self.clip_depth, self.scissor());
         if let Some(Op::Shapes {
             target: t,
             mask: m,
+            scissor: sc,
             end,
             ..
         }) = self.ops.last_mut()
         {
-            if *t == target && *m == mask && *end == start {
+            if *t == target && *m == mask && *sc == scissor && *end == start {
                 *end = start + 1;
                 return;
             }
@@ -1481,6 +1617,7 @@ impl<'s> Plan<'s> {
         self.ops.push(Op::Shapes {
             target,
             mask,
+            scissor,
             start,
             end: start + 1,
         });
@@ -1593,6 +1730,7 @@ impl<'s> Plan<'s> {
         self.ops.push(Op::Image {
             target: self.surface(),
             mask: self.clip_depth,
+            scissor: self.scissor(),
             instance,
             image: draw.image,
             linear: draw.sampling == ImageSampling::Linear,
@@ -1618,6 +1756,8 @@ struct Encode<'a> {
     glyph_buffer: Option<&'a wgpu::Buffer>,
     atlas: Option<&'a wgpu::BindGroup>,
     size: (u32, u32),
+    /// Render passes begun this frame.
+    passes: &'a std::cell::Cell<u32>,
 }
 
 /// A render pass on `view` that first clears it to `color`.
@@ -1649,6 +1789,70 @@ fn begin<'e>(
 }
 
 impl Encode<'_> {
+    /// Encodes draw ops (shapes, glyphs, images) on `target` in one render pass, each inside
+    /// its scissor.
+    fn draws(&self, encoder: &mut wgpu::CommandEncoder, target: Surface, ops: &[Op<'_>]) {
+        let (view, format) = self.view(target);
+        let pipelines = self.pipelines.for_format(format);
+        self.passes.set(self.passes.get() + 1);
+        let mut pass = begin(encoder, view, wgpu::LoadOp::Load);
+        pass.set_bind_group(0, self.globals, &[]);
+        for op in ops {
+            let (mask, scissor) = match *op {
+                Op::Shapes { mask, scissor, .. }
+                | Op::Glyphs { mask, scissor, .. }
+                | Op::Image { mask, scissor, .. } => (mask, scissor),
+                _ => continue,
+            };
+            let (w, h) = (scissor[2] - scissor[0], scissor[3] - scissor[1]);
+            if w == 0 || h == 0 {
+                continue;
+            }
+            pass.set_scissor_rect(scissor[0], scissor[1], w, h);
+            pass.set_bind_group(1, &self.mask(mask).bind_group, &[]);
+            match *op {
+                Op::Shapes { start, end, .. } => {
+                    let Some(buffer) = self.shape_buffer else {
+                        continue;
+                    };
+                    pass.set_pipeline(&pipelines.shape);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..6, start..end);
+                }
+                Op::Glyphs { start, end, .. } => {
+                    let (Some(buffer), Some(atlas)) = (self.glyph_buffer, self.atlas) else {
+                        continue;
+                    };
+                    pass.set_pipeline(&pipelines.glyph);
+                    pass.set_bind_group(2, atlas, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..6, start..end);
+                }
+                Op::Image {
+                    instance,
+                    image,
+                    linear,
+                    ..
+                } => {
+                    let (Some(buffer), Some(entry)) = (self.image_buffer, self.images.get(&image))
+                    else {
+                        continue;
+                    };
+                    pass.set_pipeline(&pipelines.image);
+                    let group = if linear {
+                        &entry.linear
+                    } else {
+                        &entry.nearest
+                    };
+                    pass.set_bind_group(2, group, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..6, instance..instance + 1);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn view(&self, surface: Surface) -> (&wgpu::TextureView, wgpu::TextureFormat) {
         match surface {
             Surface::Main => (self.main_view, self.main_format),
@@ -1672,86 +1876,47 @@ impl Encode<'_> {
         handlers: &mut HashMap<CustomKind, Box<dyn CustomHandler>>,
     ) {
         match *op {
-            Op::ClearLayer(i) => clear(encoder, &self.layers[i].view, wgpu::Color::TRANSPARENT),
-            Op::Shapes {
-                target,
-                mask,
-                start,
-                end,
-            } => {
-                let Some(buffer) = self.shape_buffer else {
-                    return;
-                };
-                let (view, format) = self.view(target);
-                let mut pass = begin(encoder, view, wgpu::LoadOp::Load);
-                pass.set_pipeline(&self.pipelines.for_format(format).shape);
-                pass.set_bind_group(0, self.globals, &[]);
-                pass.set_bind_group(1, &self.mask(mask).bind_group, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, start..end);
+            Op::ClearLayer(i) => {
+                self.passes.set(self.passes.get() + 1);
+                clear(encoder, &self.layers[i].view, wgpu::Color::TRANSPARENT);
             }
-            Op::Glyphs {
-                target,
-                mask,
-                start,
-                end,
-            } => {
-                let (Some(buffer), Some(atlas)) = (self.glyph_buffer, self.atlas) else {
-                    return;
-                };
-                let (view, format) = self.view(target);
-                let mut pass = begin(encoder, view, wgpu::LoadOp::Load);
-                pass.set_pipeline(&self.pipelines.for_format(format).glyph);
-                pass.set_bind_group(0, self.globals, &[]);
-                pass.set_bind_group(1, &self.mask(mask).bind_group, &[]);
-                pass.set_bind_group(2, atlas, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, start..end);
+            Op::Shapes { target, .. } | Op::Glyphs { target, .. } | Op::Image { target, .. } => {
+                self.draws(encoder, target, std::slice::from_ref(op));
             }
-            Op::Image {
-                target,
-                mask,
+            Op::Clip {
+                depth,
                 instance,
-                image,
-                linear,
+                area,
             } => {
-                let (Some(buffer), Some(entry)) = (self.image_buffer, self.images.get(&image))
-                else {
-                    return;
-                };
-                let (view, format) = self.view(target);
-                let mut pass = begin(encoder, view, wgpu::LoadOp::Load);
-                pass.set_pipeline(&self.pipelines.for_format(format).image);
-                pass.set_bind_group(0, self.globals, &[]);
-                pass.set_bind_group(1, &self.mask(mask).bind_group, &[]);
-                pass.set_bind_group(
-                    2,
-                    if linear {
-                        &entry.linear
-                    } else {
-                        &entry.nearest
-                    },
-                    &[],
-                );
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, instance..instance + 1);
-            }
-            Op::Clip { depth, instance } => {
                 let Some(buffer) = self.full_buffer else {
                     return;
                 };
                 let parent = self.mask(depth - 1);
                 let mask = self.mask(depth);
+                let origin = wgpu::Origin3d {
+                    x: area[0],
+                    y: area[1],
+                    z: 0,
+                };
+                let (w, h) = (area[2] - area[0], area[3] - area[1]);
                 encoder.copy_texture_to_texture(
-                    parent.texture.as_image_copy(),
-                    mask.texture.as_image_copy(),
+                    wgpu::TexelCopyTextureInfo {
+                        origin,
+                        ..parent.texture.as_image_copy()
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        origin,
+                        ..mask.texture.as_image_copy()
+                    },
                     wgpu::Extent3d {
-                        width: self.size.0,
-                        height: self.size.1,
+                        width: w,
+                        height: h,
                         depth_or_array_layers: 1,
                     },
                 );
+                self.passes.set(self.passes.get() + 1);
                 let mut pass = begin(encoder, &mask.view, wgpu::LoadOp::Load);
+                pass.set_scissor_rect(area[0], area[1], w, h);
                 pass.set_pipeline(&self.pipelines.clip);
                 pass.set_bind_group(0, self.globals, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
@@ -1761,6 +1926,7 @@ impl Encode<'_> {
                 let Some(buffer) = self.full_buffer else {
                     return;
                 };
+                self.passes.set(self.passes.get() + 1);
                 let mut pass = begin(encoder, &self.layers[layer].view, wgpu::LoadOp::Load);
                 pass.set_pipeline(&self.pipelines.for_format(COLOR_FORMAT).overlay);
                 pass.set_bind_group(0, self.globals, &[]);
@@ -1776,6 +1942,7 @@ impl Encode<'_> {
                     return;
                 };
                 let (view, format) = self.view(dst);
+                self.passes.set(self.passes.get() + 1);
                 let mut pass = begin(encoder, view, wgpu::LoadOp::Load);
                 pass.set_pipeline(&self.pipelines.for_format(format).composite);
                 pass.set_bind_group(0, self.globals, &[]);
@@ -1916,6 +2083,55 @@ fn clamp_radii(shape: &RoundedRect) -> RoundedRect {
 /// surface with these `usages` (RENDER-WGPU-25).
 fn presents_from_retained(usages: wgpu::TextureUsages) -> bool {
     usages.contains(wgpu::TextureUsages::COPY_DST)
+}
+
+/// Whether `rect` under the device transform `ts` covers whole device pixels: no rotation or
+/// skew, and every edge within 1/1000 of a pixel of a whole number (`docs/specs/scene/clips.md`).
+fn pixel_aligned(ts: Affine, rect: Rect) -> bool {
+    let [_, b, c, ..] = ts.coeffs();
+    if b.abs() > 1e-6 || c.abs() > 1e-6 {
+        return false;
+    }
+    let r = ts.transform_rect_bbox(rect);
+    [r.left, r.top, r.right, r.bottom]
+        .into_iter()
+        .all(|v| v.is_finite() && (v - v.round()).abs() <= 1e-3)
+}
+
+/// `r` in whole device pixels `[left, top, right, bottom]` (left and top through `low`, right
+/// and bottom through its mirror: `round` stays `round`, `floor` becomes `ceil`), clipped to
+/// the target `size`.
+fn round_box(r: Rect, low: fn(f32) -> f32, size: (u32, u32)) -> [u32; 4] {
+    let high: fn(f32) -> f32 = if low(0.5) == 0.0 { f32::ceil } else { low };
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let px = |v: f32, max: f32| {
+        if v.is_nan() {
+            0
+        } else {
+            v.clamp(0.0, max) as u32
+        }
+    };
+    [
+        px(low(r.left), w),
+        px(low(r.top), h),
+        px(high(r.right), w),
+        px(high(r.bottom), h),
+    ]
+}
+
+/// The intersection of two device boxes; an empty one is all zeros.
+fn intersect_box(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    let r = [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ];
+    if r[2] > r[0] && r[3] > r[1] {
+        r
+    } else {
+        [0; 4]
+    }
 }
 
 /// How far, in device pixels, anti-aliasing may reach past a damaged rect's geometry

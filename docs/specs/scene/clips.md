@@ -1,6 +1,7 @@
 # Cheap clips in the renderers (part 3a)
 
-- **Status:** Agreed (2026-12-14; the user said "continue" on the five proposals)
+- **Status:** Implemented (2026-12-14; agreed when the user said "continue" on the five
+  proposals; amendments found while writing the tests and implementing are marked review)
 - **Crates:** `tantu-render-wgpu`, `tantu-render-soft`, `tantu-render-conformance` (a new
   reference Scene)
 - **Plan item:** Phase 5, "Damage tracking and partial repaint; layer caching; GPU texture
@@ -171,6 +172,30 @@ frame (the measurement script used above, recorded with the numbers in this spec
 
 The new rows go into `PLAN.md`'s budgets table. No allocation per frame after warm-up
 (masks, box records and scratch masks are reused).
+
+Measured (2026-12-14, release, Intel Iris Xe; "old" is the same build with
+`set_clip_fast_paths(false)`; wgpu "with readback" adds `snapshot()`):
+
+| Gallery frame | Software, old → new | wgpu CPU, old → new | Passes | wgpu with readback |
+|---|---|---|---|---|
+| Buttons | 6.95 → 2.59 ms | 4.53 → 0.63 ms | 51 → 5 | 12.1 → 8.2 ms |
+| Data grid (82 clips) | 44.2 → 5.54 ms | 16.7 → 1.76 ms | 289 → 5 | 66.0 → 9.6 ms |
+| Kitchen sink | 7.92 → 3.51 ms | 4.09 → 0.91 ms | 72 → 5 | 17.4 → 7.6 ms |
+| Animation | 2.75 → 2.25 ms | 3.43 → 0.69 ms | 47 → 5 | 9.5 → 6.9 ms |
+
+Every target is met. Pass merging helps every frame, clipped or not: the wgpu CPU time of
+the Buttons frame (2 clips) fell by a factor of 7.
+
+Notes from implementing:
+
+- The software renderer rasterizes non-aligned clip paths into a reused target-sized
+  scratch mask (the same `Mask::fill_path` call `intersect_path` makes, so the coverage is
+  identical) and multiplies it in over the box only, with tiny-skia's rounding.
+- A pixel-aligned box uses edges rounded to the nearest pixel (not outward), so an edge
+  1/1000 of a pixel past a whole number doesn't add a column the mask path would cover at 0.
+- In wgpu a pixel-aligned clip keeps its parent's mask and narrows the scissor; mask depth
+  counts only the clips that build a mask. Draws whose bounds miss the open clip's scissor
+  are left out while planning, in both renderers.
 
 ## Open questions
 

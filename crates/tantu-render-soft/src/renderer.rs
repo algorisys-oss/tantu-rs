@@ -5,8 +5,9 @@ use std::fmt;
 
 use tantu_core::{Affine, Color, Rect};
 use tantu_scene::{
-    BoxShadow, Clip, Command, CustomKind, FontData, Glyph, GlyphRun, ImageData, ImageDraw, ImageId,
-    ImageSampling, Layer, RenderError, RenderReport, Renderer, Resources, RoundedRect, Scene,
+    BorderRadius, BoxShadow, Clip, Command, CustomKind, FontData, FrameStats, Glyph, GlyphRun,
+    ImageData, ImageDraw, ImageId, ImageSampling, Layer, RenderError, RenderReport, Renderer,
+    Resources, RoundedRect, Scene,
 };
 use tantu_text::GlyphRasterizer;
 use tiny_skia::{
@@ -53,6 +54,14 @@ pub struct SoftRenderer {
     layers: Vec<Pixmap>,
     /// Clip masks, by nesting depth (each already intersected with the outer ones).
     clips: Vec<Mask>,
+    /// Per clip mask, the device box outside which it is all 0 (`None`: all 0).
+    clip_written: Vec<Option<DeviceBox>>,
+    /// A target-sized mask clip paths are rasterized into, and the box it may be non-zero in.
+    path_mask: Option<(Mask, Option<DeviceBox>)>,
+    /// Whether the clip fast paths are on (`docs/specs/scene/clips.md`).
+    fast_clips: bool,
+    /// Work done by the last frame.
+    stats: FrameStats,
     /// Scratch space for blurred shadows.
     blur: blur::Scratch,
     /// Glyph coverage masks (shared code with the wgpu renderer).
@@ -87,6 +96,10 @@ impl SoftRenderer {
             images_revision: None,
             layers: Vec::new(),
             clips: Vec::new(),
+            clip_written: Vec::new(),
+            path_mask: None,
+            fast_clips: true,
+            stats: FrameStats::default(),
             blur: blur::Scratch::default(),
             glyphs: GlyphRasterizer::new(),
             last_frame: None,
@@ -113,14 +126,13 @@ impl SoftRenderer {
     /// default) or off, so tests can compare against the old path (`docs/specs/scene/clips.md`).
     #[doc(hidden)]
     pub fn set_clip_fast_paths(&mut self, on: bool) {
-        let _ = on;
-        todo!("RENDER-SOFT-31")
+        self.fast_clips = on;
     }
 
     /// Work done by the last `render`, for tests and measurements.
     #[doc(hidden)]
-    pub fn last_frame_stats(&self) -> tantu_scene::FrameStats {
-        todo!("RENDER-SOFT-31")
+    pub fn last_frame_stats(&self) -> FrameStats {
+        self.stats
     }
 
     /// The target's pixels as straight-alpha RGBA8. `None` for a 0-width or 0-height target.
@@ -169,6 +181,7 @@ impl Renderer for SoftRenderer {
         scene: &Scene,
         resources: &Resources,
     ) -> Result<RenderReport, RenderError> {
+        self.stats = FrameStats::default();
         if self.width == 0 || self.height == 0 {
             return Ok(RenderReport::default());
         }
@@ -252,6 +265,11 @@ impl Renderer for SoftRenderer {
             target,
             layers: &mut self.layers,
             clips: &mut self.clips,
+            clip_written: &mut self.clip_written,
+            path_mask: &mut self.path_mask,
+            fast_clips: self.fast_clips,
+            clip_boxes: Vec::new(),
+            stats: &mut self.stats,
             images: &mut self.images,
             handlers: &mut self.handlers,
             blur: &mut self.blur,
@@ -296,6 +314,10 @@ impl Renderer for SoftRenderer {
                 draw if !is_drawable(draw, scene) => {}
                 draw if !damage.is_empty()
                     && misses(damage, frame.transform, frame.scale, scene, draw) => {}
+                // A draw whose bounds miss the open clip's box would be masked away entirely.
+                draw if frame.fast_clips
+                    && frame.clip_depth > 0
+                    && frame.misses_clip(scene, draw) => {}
                 Command::Fill { shape, color } => frame.fill(shape, *color),
                 Command::Stroke {
                     shape,
@@ -403,6 +425,12 @@ struct FrameState<'a> {
     target: &'a mut Pixmap,
     layers: &'a mut Vec<Pixmap>,
     clips: &'a mut Vec<Mask>,
+    clip_written: &'a mut Vec<Option<DeviceBox>>,
+    path_mask: &'a mut Option<(Mask, Option<DeviceBox>)>,
+    fast_clips: bool,
+    /// The device box of each open clip, outermost first.
+    clip_boxes: Vec<DeviceBox>,
+    stats: &'a mut FrameStats,
     images: &'a mut HashMap<ImageId, Pixmap>,
     handlers: &'a mut HashMap<CustomKind, Box<dyn CustomHandler>>,
     blur: &'a mut blur::Scratch,
@@ -525,7 +553,29 @@ impl FrameState<'_> {
                 Some(mask) => self.clips[depth] = mask,
                 None => return,
             }
+            if let Some(written) = self.clip_written.get_mut(depth) {
+                *written = None;
+            }
         }
+        self.clip_written
+            .resize(self.clips.len().max(depth + 1), None);
+        self.stats.masks_built += 1;
+        let shape = match *clip {
+            Clip::Rect(rect) => RoundedRect::from_rect(rect),
+            Clip::RoundedRect(shape) => shape,
+        };
+        if self.fast_clips {
+            self.push_clip_bounded(depth, &shape);
+        } else {
+            self.push_clip_whole(depth, &shape);
+        }
+        self.clip_depth += 1;
+        self.scopes.push(Scope::Clip);
+    }
+
+    /// The old path: the whole mask is the parent's, intersected with the clip's path.
+    fn push_clip_whole(&mut self, depth: usize, shape: &RoundedRect) {
+        let (w, h) = (self.target.width(), self.target.height());
         let ts = self.device_transform();
         let (outer, rest) = self.clips.split_at_mut(depth);
         let mask = &mut rest[0];
@@ -533,18 +583,107 @@ impl FrameState<'_> {
             Some(parent) => mask.data_mut().copy_from_slice(parent.data()),
             None => mask.data_mut().fill(255),
         }
-        let shape = match *clip {
-            Clip::Rect(rect) => RoundedRect::from_rect(rect),
-            Clip::RoundedRect(shape) => shape,
-        };
-        match rounded_rect_path(&shape).and_then(|path| device_path(&path, ts)) {
+        self.stats.mask_pixels += u64::from(w) * u64::from(h);
+        match rounded_rect_path(shape).and_then(|path| device_path(&path, ts)) {
             Some(path) => {
+                self.stats.paths_rasterized += 1;
                 mask.intersect_path(&path, FillRule::Winding, true, Transform::identity())
             }
             None => mask.clear(),
         }
-        self.clip_depth += 1;
-        self.scopes.push(Scope::Clip);
+        self.clip_written[depth] = Some(DeviceBox::full(w, h));
+        let full = DeviceBox::full(w, h);
+        let parent = self.clip_boxes.last().copied().unwrap_or(full);
+        let own = device_box(&self.transform, self.scale, shape.rect, false);
+        self.clip_boxes.push(parent.intersect(own));
+    }
+
+    /// The fast path (`docs/specs/scene/clips.md`): the mask is written only inside the clip's
+    /// device box, and a pixel-aligned rectangle rasterizes no path.
+    fn push_clip_bounded(&mut self, depth: usize, shape: &RoundedRect) {
+        let (w, h) = (self.target.width(), self.target.height());
+        let full = DeviceBox::full(w, h);
+        let parent_box = self.clip_boxes.last().copied().unwrap_or(full);
+        let ts = self.device_transform();
+        let square = shape.radii == BorderRadius::default();
+        let aligned = square && pixel_aligned(&self.transform, self.scale, shape.rect);
+        let own = device_box(&self.transform, self.scale, shape.rect, aligned);
+        let path = if aligned {
+            None
+        } else {
+            rounded_rect_path(shape).and_then(|path| device_path(&path, ts))
+        };
+        // A degenerate transform or path clips everything away.
+        let bounds = if aligned || path.is_some() {
+            parent_box.intersect(own)
+        } else {
+            DeviceBox::EMPTY
+        };
+        let (outer, rest) = self.clips.split_at_mut(depth);
+        let mask = &mut rest[0];
+        let width = w as usize;
+        // Zero the box the mask was last written in; the rest of it is already 0.
+        if let Some(old) = self.clip_written[depth].take() {
+            old.fill(mask.data_mut(), width, 0);
+            self.stats.mask_pixels += old.area();
+        }
+        self.clip_boxes.push(bounds);
+        if bounds.is_empty() {
+            return;
+        }
+        match outer.last().or(self.base) {
+            Some(parent) => bounds.copy(parent.data(), mask.data_mut(), width),
+            None => bounds.fill(mask.data_mut(), width, 255),
+        }
+        self.stats.mask_pixels += bounds.area();
+        self.clip_written[depth] = Some(bounds);
+        let Some(path) = path else {
+            return; // pixel-aligned: the parent inside the box is the result
+        };
+        self.stats.paths_rasterized += 1;
+        // Rasterize into a reused target-sized mask (the same coverage as intersect_path),
+        // then multiply it in over the box only.
+        if self
+            .path_mask
+            .as_ref()
+            .is_none_or(|(m, _)| (m.width(), m.height()) != (w, h))
+        {
+            match Mask::new(w, h) {
+                Some(m) => *self.path_mask = Some((m, None)),
+                None => {
+                    bounds.fill(mask.data_mut(), width, 0);
+                    return;
+                }
+            }
+        }
+        let Some((scratch, scratch_written)) = self.path_mask.as_mut() else {
+            return;
+        };
+        if let Some(old) = scratch_written.take() {
+            old.fill(scratch.data_mut(), width, 0);
+        }
+        scratch.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        // The path's coverage lies inside its own rounded-out bounds.
+        *scratch_written =
+            Some(device_box(&self.transform, self.scale, shape.rect, false).intersect(full));
+        bounds.multiply(scratch.data(), mask.data_mut(), width);
+    }
+
+    /// Whether `draw`'s device bounds miss the open clip's box.
+    fn misses_clip(&self, scene: &Scene, draw: &Command) -> bool {
+        let Some(b) = self.clip_boxes.last() else {
+            return false;
+        };
+        if b.is_empty() {
+            return true;
+        }
+        let rect = [tiny_skia::IntRect::from_ltrb(
+            b.l as i32, b.t as i32, b.r as i32, b.b as i32,
+        )];
+        match rect {
+            [Some(rect)] => misses(&[rect], self.transform, self.scale, scene, draw),
+            _ => false,
+        }
     }
 
     fn push_layer(&mut self, layer: Layer) {
@@ -572,7 +711,10 @@ impl FrameState<'_> {
             Some(Scope::Transform) => {
                 self.transform = self.transforms.pop().unwrap_or(Affine::IDENTITY);
             }
-            Some(Scope::Clip) => self.clip_depth = self.clip_depth.saturating_sub(1),
+            Some(Scope::Clip) => {
+                self.clip_depth = self.clip_depth.saturating_sub(1);
+                self.clip_boxes.truncate(self.clip_depth);
+            }
             Some(Scope::Layer(layer)) => self.composite_layer(layer),
             None => {}
         }
@@ -1067,4 +1209,120 @@ fn push_rounded_rect(pb: &mut PathBuilder, shape: &RoundedRect) {
         pb.cubic_to(l, t + tl - tl * K, l + tl - tl * K, t, l + tl, t);
     }
     pb.close();
+}
+
+/// A rectangle of whole device pixels `l..r × t..b`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DeviceBox {
+    l: u32,
+    t: u32,
+    r: u32,
+    b: u32,
+}
+
+impl DeviceBox {
+    const EMPTY: DeviceBox = DeviceBox {
+        l: 0,
+        t: 0,
+        r: 0,
+        b: 0,
+    };
+
+    fn full(w: u32, h: u32) -> DeviceBox {
+        DeviceBox {
+            l: 0,
+            t: 0,
+            r: w,
+            b: h,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.r <= self.l || self.b <= self.t
+    }
+
+    fn area(&self) -> u64 {
+        if self.is_empty() {
+            0
+        } else {
+            u64::from(self.r - self.l) * u64::from(self.b - self.t)
+        }
+    }
+
+    fn intersect(self, other: DeviceBox) -> DeviceBox {
+        let b = DeviceBox {
+            l: self.l.max(other.l),
+            t: self.t.max(other.t),
+            r: self.r.min(other.r),
+            b: self.b.min(other.b),
+        };
+        if b.is_empty() { DeviceBox::EMPTY } else { b }
+    }
+
+    /// The box's span of each row of a `width`-wide buffer.
+    fn rows(&self, width: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+        let (l, r) = (self.l as usize, self.r as usize);
+        (self.t as usize..self.b as usize).map(move |y| y * width + l..y * width + r)
+    }
+
+    fn fill(&self, data: &mut [u8], width: usize, value: u8) {
+        for row in self.rows(width) {
+            data[row].fill(value);
+        }
+    }
+
+    fn copy(&self, from: &[u8], to: &mut [u8], width: usize) {
+        for row in self.rows(width) {
+            to[row.clone()].copy_from_slice(&from[row]);
+        }
+    }
+
+    /// `to *= from / 255` inside the box, rounded as tiny-skia's `Mask::intersect_path`.
+    fn multiply(&self, from: &[u8], to: &mut [u8], width: usize) {
+        for row in self.rows(width) {
+            for (a, &b) in to[row.clone()].iter_mut().zip(&from[row]) {
+                let prod = u32::from(*a) * u32::from(b) + 128;
+                *a = ((prod + (prod >> 8)) >> 8) as u8;
+            }
+        }
+    }
+}
+
+/// How far from a whole device pixel an edge may be and still count as on it.
+const ALIGNED_EDGE: f32 = 1e-3;
+
+/// Whether `rect` under `transform` × `scale` is a rectangle of whole device pixels: no
+/// rotation or skew, and every edge within `ALIGNED_EDGE` of a whole number.
+fn pixel_aligned(transform: &Affine, scale: f32, rect: Rect) -> bool {
+    let device = Affine::scale(scale) * *transform;
+    let [_, b, c, ..] = device.coeffs();
+    if b.abs() > 1e-6 || c.abs() > 1e-6 {
+        return false;
+    }
+    let r = device.transform_rect_bbox(rect);
+    [r.left, r.top, r.right, r.bottom]
+        .into_iter()
+        .all(|v| v.is_finite() && (v - v.round()).abs() <= ALIGNED_EDGE)
+}
+
+/// `rect`'s device bounding box under `transform` × `scale`, in whole pixels (edges rounded
+/// to the nearest pixel when `aligned`, else outward), clamped at 0 and `u32::MAX`.
+fn device_box(transform: &Affine, scale: f32, rect: Rect, aligned: bool) -> DeviceBox {
+    let r = (Affine::scale(scale) * *transform).transform_rect_bbox(rect);
+    let lo = |v: f32| if aligned { v.round() } else { v.floor() };
+    let hi = |v: f32| if aligned { v.round() } else { v.ceil() };
+    let px = |v: f32| {
+        if v.is_nan() {
+            0
+        } else {
+            v.clamp(0.0, u32::MAX as f32) as u32
+        }
+    };
+    let b = DeviceBox {
+        l: px(lo(r.left)),
+        t: px(lo(r.top)),
+        r: px(hi(r.right)),
+        b: px(hi(r.bottom)),
+    };
+    if b.is_empty() { DeviceBox::EMPTY } else { b }
 }

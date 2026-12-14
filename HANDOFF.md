@@ -3,9 +3,17 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
+
+- **Cheap clips are done** (decision 113, Phase 5 item 1 part 3a). Measuring gallery frames
+  showed clips, not layers, dominated: the Data grid frame took 44 ms in software and
+  17–21 ms of wgpu CPU. Pixel-aligned rectangle clips are scissors (wgpu) or plain box
+  copies (software), other clips build masks only in their box, and wgpu draws share render
+  passes: 5.5 ms and 1.8 ms now, pixel-identical to the old path. Part 3b, layer caching, is
+  next in PLAN.md. **Not checked in a real window yet**, like partial repaint: run
+  `cargo run -p gallery` (Data grid, Kitchen sink).
 
 - **Performance budgets** are in `PLAN.md` (decision 110), modelled on cpui's table
   (https://github.com/DEEIX-AI/cpui, reviewed this session: a CPU-only, immediate-mode Rust
@@ -1502,6 +1510,23 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     the plan still walks every entry; GPU work with readback fell from 21.0 to 13.6 ms
     (Intel) and 73.2 to 13.5 ms (llvmpipe). Compositor damage waits for wgpu (no API in
     30.0.1). No new crate, edge or dependency.
+113. **Cheap clips** (2026-12-14, spec `docs/specs/scene/clips.md`; the user said "your pick"
+    on splitting part 3, then "continue" on the five proposals). Measured first: on gallery
+    frames the view side takes under 0.4 ms, and render time grew with the clip count
+    (about 0.5 ms per clip in software, 0.25 ms of CPU in wgpu), because every clip copied a
+    window-sized mask and wgpu began a render pass per op. So part 3 was split: 3a cheap
+    clips, then 3b layer caching. A rectangle clip on whole device pixels (no rotation or
+    skew, edges within 1/1000 px) needs no mask: a scissor in wgpu, a box copy of the parent
+    mask in software. Other clips build their mask only inside their device box (wgpu: a
+    partial texture copy and a scissored clip pass, the box widened by 2 px for
+    anti-aliasing, the whole target past a 4:1 stretch; software: a reused scratch mask
+    multiplied in over the box). Draws are scissored to the open clip and culled against
+    it; consecutive draws on one target share a render pass. Every reference Scene renders
+    pixel-identically to the old path at scales 1, 1.5 and 2 (hidden
+    `set_clip_fast_paths`), with a new `clips` reference Scene whose golden came from the
+    old renderer. Hidden `FrameStats` in `tantu-scene` (masks built, mask pixels, paths,
+    passes). Data grid frame: software 44.2 → 5.5 ms, wgpu CPU 16.7 → 1.8 ms, 289 → 5
+    passes. No new crate, edge or dependency.
 
 ## Commit log
 
@@ -2158,7 +2183,13 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `83bc309` | test: the 2-pixel widening; RENDER-WGPU-26, failing |
 | `40276a8` | test: RENDER-WGPU-04 compares the shared counts, not the repainted-pixel measurement |
 | `1cf3519` | spec: CPU target 75 % of a full frame, with measurements |
-| _this commit_ | impl: wgpu partial repaint (retained target, damage mask, culling, fallbacks, copy to the surface); PLAN.md part 2 ticked, budgets row |
+| `4be2f27` | impl: wgpu partial repaint (retained target, damage mask, culling, fallbacks, copy to the surface); PLAN.md part 2 ticked, budgets row |
+| `bf0537f` | spec: cheap clips in the renderers agreed (RENDER-CONF-15, RENDER-SOFT-31..32, RENDER-WGPU-27..29); PLAN.md part 3 split |
+| `48d76b1` | spec: RENDER-CONF-08 lists the clips Scene; FrameStats in tantu-scene with paths_rasterized |
+| `dfc1604` | test: cheap clips, the clips reference Scene and golden + 5 failing tests |
+| `20e8ebb` | spec: RENDER-WGPU-28's mask box is widened by 2 device pixels for anti-aliasing |
+| `89ecbbd` | test: RENDER-WGPU-28 bounds the mask by the widened box |
+| _this commit_ | impl: cheap clips (scissors, bounded masks, merged render passes); PLAN.md part 3a ticked, budgets rows |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2170,8 +2201,9 @@ and OS file drops. The rich clipboard, native dialogs/notifications, native menu
 **Phase 4 is complete** (2026-10-16). **Phase 5 has started**: the first item is split in
 four (PLAN.md), and part 1 is done: damage from Scene diffs plus partial repaint in the
 software renderer (decision 109), and part 2, partial repaint in the wgpu renderer
-(decision 112). **Next:** part 3, layer caching (it would also lower the partial frame's
-CPU floor), or the zen-ui parity item (part 1: feedback widgets); ask the user which. RTL caret movement in
+(decision 112), and part 3a, cheap clips (decision 113). **Next:** part 3b, layer caching
+(retained `Layer` offscreens; measure first, the gallery uses few layers), or the zen-ui
+parity item (part 1: feedback widgets); ask the user which. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.
