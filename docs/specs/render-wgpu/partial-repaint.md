@@ -1,6 +1,6 @@
 # Partial repaint in the wgpu renderer (damage part 2)
 
-- **Status:** Draft
+- **Status:** Agreed (2026-12-14; the user said "continue" on the six proposals)
 - **Crates:** `tantu-render-wgpu` (retained target, damage-limited drawing, copy to the
   surface); no change to `tantu-scene`, the view layer or the runner
 - **Plan item:** Phase 5, "Damage tracking and partial repaint; layer caching; GPU texture
@@ -117,7 +117,7 @@ trails, and resizing must repaint cleanly.
 
 ## Open questions
 
-Proposals from the agent, for review:
+Proposals from the agent, agreed when the user said "continue" (2026-12-14):
 
 1. **A retained target plus a full copy to the surface**, rather than relying on preserved
    swapchain content (not available in wgpu) or redrawing the damage into every swapchain

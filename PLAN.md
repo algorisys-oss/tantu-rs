@@ -208,7 +208,7 @@ faster or more portable without changing how apps are written.
 ### Phase 5 — Polish, performance and tooling (weeks 27+)
 - [ ] Damage tracking and partial repaint; layer caching; GPU texture atlas tuning, in parts:
   - [x] damage from Scene diffs by element id; partial repaint in the software renderer (spec `docs/specs/scene/damage.md`)
-  - [ ] partial repaint in the wgpu renderer (a retained target) and compositor damage (draft spec `docs/specs/render-wgpu/partial-repaint.md`)
+  - [ ] partial repaint in the wgpu renderer (a retained target) and compositor damage (spec `docs/specs/render-wgpu/partial-repaint.md`)
   - [ ] layer caching
   - [ ] glyph-atlas and texture-atlas tuning
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
