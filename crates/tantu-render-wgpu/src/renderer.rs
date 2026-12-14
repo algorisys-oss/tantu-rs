@@ -63,7 +63,8 @@ pub struct CustomCanvas<'a> {
     pub queue: &'a wgpu::Queue,
     /// Commands recorded here run in paint order with the renderer's own.
     pub encoder: &'a mut wgpu::CommandEncoder,
-    /// The texture to draw into (the target, or the open layer's offscreen texture).
+    /// The texture to draw into: the target (for a window, its retained texture, copied into
+    /// the surface after the frame), or the open layer's offscreen texture.
     pub target: &'a wgpu::TextureView,
     /// Its format (premultiplied alpha, sRGB-encoded values, no hardware sRGB conversion).
     pub format: wgpu::TextureFormat,
@@ -90,6 +91,11 @@ enum Target {
     Surface {
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
+        /// Frames are drawn here and copied into the surface (RENDER-WGPU-20, -25); `None`
+        /// while the size is 0 or when the surface can't be copied into.
+        retained: Option<PixelTexture>,
+        /// Whether the surface can be copied into (RENDER-WGPU-25).
+        retain: bool,
     },
 }
 
@@ -117,6 +123,13 @@ struct ImageEntry {
 }
 
 /// A renderer that draws Scenes with wgpu.
+///
+/// It keeps the last frame (in its offscreen texture, or in a retained texture copied into a
+/// window's surface), so a Scene whose damage is a list of rects repaints only those rects,
+/// widened by 2 device pixels for anti-aliasing. `Damage::Full`, a new size or scale factor,
+/// the first frame, a frame after an error, and damage reaching a custom command or a draw
+/// stretched more than 4:1 repaint everything. A partial repaint is pixel-identical to a full
+/// one (`docs/specs/render-wgpu/partial-repaint.md`).
 pub struct WgpuRenderer {
     width: u32,
     height: u32,
@@ -144,6 +157,16 @@ pub struct WgpuRenderer {
     glyphs: GlyphRasterizer,
     /// The glyph atlas, created on first use.
     atlas: Option<Atlas>,
+    /// (width, height, scale bits) of the frame the target holds, if it holds a whole frame
+    /// that rendered without error (RENDER-WGPU-20).
+    last_frame: Option<(u32, u32, u32)>,
+    /// This frame's damaged device rects `[left, top, right, bottom]`, for a partial repaint.
+    damage_rects: Vec<[u32; 4]>,
+    /// Where the full mask is open: everywhere (`None`) or only in these device rects (after
+    /// a partial repaint).
+    mask_rects: Option<Vec<[u32; 4]>>,
+    /// Bytes written into the full mask and the target during a partial repaint (reused).
+    fill_bytes: Vec<u8>,
 }
 
 /// Starting side of the glyph atlas, in texels.
@@ -368,8 +391,18 @@ impl WgpuRenderer {
         .find(|m| caps.alpha_modes.contains(m))
         .or_else(|| caps.alpha_modes.first().copied())
         .unwrap_or(wgpu::CompositeAlphaMode::Auto);
+        // Frames are kept in a retained target and copied in, when the surface allows it.
+        let retain = presents_from_retained(caps.usages);
+        if !retain {
+            tracing::info!("the window surface can't be copied into; repainting every frame fully");
+        }
+        let usage = if retain {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: width.max(1),
@@ -379,8 +412,16 @@ impl WgpuRenderer {
             alpha_mode,
             view_formats: vec![],
         };
-        let mut renderer =
-            WgpuRenderer::with_target(gpu, format, Target::Surface { surface, config });
+        let mut renderer = WgpuRenderer::with_target(
+            gpu,
+            format,
+            Target::Surface {
+                surface,
+                config,
+                retained: None,
+                retain,
+            },
+        );
         renderer.resize(width, height, 1.0);
         Ok(renderer)
     }
@@ -423,6 +464,10 @@ impl WgpuRenderer {
             glyph_buffer: InstanceBuffer::new("tantu glyphs"),
             glyphs: GlyphRasterizer::new(),
             atlas: None,
+            last_frame: None,
+            damage_rects: Vec::new(),
+            mask_rects: None,
+            fill_bytes: Vec::new(),
         }
     }
 
@@ -630,6 +675,8 @@ impl Renderer for WgpuRenderer {
         self.width = width;
         self.height = height;
         self.full_mask = None;
+        self.mask_rects = None;
+        self.last_frame = None;
         self.masks.clear();
         self.layers.clear();
         let nonzero = width > 0 && height > 0;
@@ -645,12 +692,26 @@ impl Renderer for WgpuRenderer {
                     )
                 });
             }
-            Target::Surface { surface, config } => {
+            Target::Surface {
+                surface,
+                config,
+                retained,
+                retain,
+            } => {
                 if nonzero {
                     config.width = width;
                     config.height = height;
                     surface.configure(&self.gpu.device, config);
                 }
+                *retained = (nonzero && *retain).then(|| {
+                    PixelTexture::new(
+                        &self.gpu.device,
+                        &self.pipelines,
+                        self.format,
+                        (width, height),
+                        "tantu retained target",
+                    )
+                });
             }
         }
     }
@@ -663,27 +724,107 @@ impl Renderer for WgpuRenderer {
         if self.width == 0 || self.height == 0 {
             return Ok(RenderReport::default());
         }
-        let handlers = &self.handlers;
-        let mut report =
-            RenderReport::for_scene(scene, resources, &|kind| handlers.contains_key(&kind));
-        self.prune_images(resources);
+        let result = self.render_frame(scene, resources);
+        if result.is_err() {
+            // The target may hold anything now: the next frame repaints fully (RENDER-WGPU-20).
+            self.last_frame = None;
+        }
+        result
+    }
+}
 
-        // Step 1: plan. If the glyphs overflow the atlas, make room and plan again
-        // (RENDER-WGPU-19): clear it once, then grow it.
+impl WgpuRenderer {
+    /// Whether the target keeps frames between renders (an offscreen texture, or a window's
+    /// retained target).
+    fn retains(&self) -> bool {
+        match &self.target {
+            Target::Offscreen(texture) => texture.is_some(),
+            Target::Surface { retained, .. } => retained.is_some(),
+        }
+    }
+
+    /// Plans the frame: repainting only `damage` (device rects), or everything when it is
+    /// empty. If the glyphs overflow the atlas, makes room and plans again (RENDER-WGPU-19):
+    /// clears it once, then grows it.
+    fn plan<'s>(
+        &mut self,
+        scene: &'s Scene,
+        resources: &Resources,
+        report: &mut RenderReport,
+        damage: &[[u32; 4]],
+    ) -> Plan<'s> {
         let mut attempt = 0;
-        let plan = loop {
-            let mut attempt_report = report;
+        loop {
+            let mut attempt_report = *report;
             let mut plan = Plan::new(self.scale_factor, (self.width, self.height));
+            plan.damage.extend_from_slice(damage);
             plan.walk(scene, resources, self, &mut attempt_report);
             if !plan.atlas_full || attempt >= 4 || !self.make_atlas_room(attempt == 0) {
                 if plan.atlas_full {
                     tracing::warn!("glyph atlas full; some glyphs were not drawn");
                 }
-                report = attempt_report;
-                break plan;
+                *report = attempt_report;
+                return plan;
             }
             attempt += 1;
+        }
+    }
+
+    fn render_frame(
+        &mut self,
+        scene: &Scene,
+        resources: &Resources,
+    ) -> Result<RenderReport, RenderError> {
+        let handlers = &self.handlers;
+        let mut report =
+            RenderReport::for_scene(scene, resources, &|kind| handlers.contains_key(&kind));
+        self.prune_images(resources);
+
+        // Repaint only the damage when the target holds the last frame at this size and
+        // scale (RENDER-WGPU-20); otherwise everything.
+        let key = (self.width, self.height, self.scale_factor.to_bits());
+        let mut damage = std::mem::take(&mut self.damage_rects);
+        damage.clear();
+        let mut partial = false;
+        if let tantu_scene::Damage::Rects(rects) = scene.damage() {
+            if self.last_frame == Some(key) && self.retains() {
+                device_rects(
+                    rects,
+                    self.scale_factor,
+                    self.width,
+                    self.height,
+                    &mut damage,
+                );
+                partial = true;
+            }
+        }
+
+        // Step 1: plan. A partial frame whose damage touches a custom command or a strongly
+        // stretched draw repaints fully (RENDER-WGPU-23, -26).
+        let plan_report = report;
+        let mut plan = if partial && !damage.is_empty() {
+            let plan = self.plan(scene, resources, &mut report, &damage);
+            if plan.needs_full {
+                partial = false;
+                report = plan_report;
+                drop(plan);
+                self.plan(scene, resources, &mut report, &[])
+            } else {
+                plan
+            }
+        } else if partial {
+            // Empty damage: nothing to draw (RENDER-WGPU-21).
+            Plan::new(self.scale_factor, (self.width, self.height))
+        } else {
+            self.plan(scene, resources, &mut report, &[])
         };
+        if !partial {
+            damage.clear();
+        }
+        let nothing = partial && damage.is_empty();
+        if nothing {
+            plan.ops.clear();
+        }
 
         // Step 2: encode.
         self.ensure_textures(plan.max_mask_depth, plan.max_layer_depth);
@@ -698,17 +839,24 @@ impl Renderer for WgpuRenderer {
 
         let frame = match &self.target {
             Target::Offscreen(_) => None,
-            Target::Surface { surface, config } => match surface.get_current_texture() {
+            Target::Surface {
+                surface, config, ..
+            } => match surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(frame)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
                 wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                     surface.configure(device, config);
+                    self.damage_rects = damage;
                     return Err(RenderError::TargetLost);
                 }
                 wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                    self.last_frame = None;
+                    self.damage_rects = damage;
+                    report.repainted_pixels = 0;
                     return Ok(report);
                 }
                 wgpu::CurrentSurfaceTexture::Validation => {
+                    self.damage_rects = damage;
                     return Err(RenderError::Backend(
                         "acquiring the surface texture failed".into(),
                     ));
@@ -719,20 +867,72 @@ impl Renderer for WgpuRenderer {
             f.texture
                 .create_view(&wgpu::TextureViewDescriptor::default())
         });
-        let main_view = match (&self.target, &frame_view) {
-            (Target::Offscreen(Some(texture)), _) => &texture.view,
-            (_, Some(view)) => view,
-            _ => return Ok(report),
+        let (main_texture, main_view) = match (&self.target, &frame_view) {
+            (Target::Offscreen(Some(texture)), _) => (&texture.texture, &texture.view),
+            (
+                Target::Surface {
+                    retained: Some(texture),
+                    ..
+                },
+                _,
+            ) => (&texture.texture, &texture.view),
+            (_, Some(view)) => match &frame {
+                Some(frame) => (&frame.texture, view),
+                None => return Ok(report),
+            },
+            _ => {
+                self.damage_rects = damage;
+                return Ok(report);
+            }
+        };
+        let Some(full_mask) = &self.full_mask else {
+            self.damage_rects = damage;
+            return Err(RenderError::OutOfMemory);
         };
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("tantu frame"),
         });
-        let Some(full_mask) = &self.full_mask else {
-            return Err(RenderError::OutOfMemory);
-        };
-        clear(&mut encoder, main_view, wgpu::Color::TRANSPARENT);
-        clear(&mut encoder, &full_mask.view, wgpu::Color::WHITE);
+        if !partial {
+            clear(&mut encoder, main_view, wgpu::Color::TRANSPARENT);
+            clear(&mut encoder, &full_mask.view, wgpu::Color::WHITE);
+            self.mask_rects = None;
+            report.repainted_pixels = u64::from(self.width) * u64::from(self.height);
+        } else if !nothing {
+            // Close the full mask everywhere but the damage, and clear the damage in the
+            // target. Writes run after work already submitted and before the next submit.
+            match self.mask_rects.take() {
+                None => {
+                    let mut closing =
+                        device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("tantu close mask"),
+                        });
+                    clear(&mut closing, &full_mask.view, wgpu::Color::BLACK);
+                    queue.submit([closing.finish()]);
+                }
+                Some(previous) => {
+                    for rect in &previous {
+                        write_rect(queue, &full_mask.texture, *rect, 1, 0, &mut self.fill_bytes);
+                    }
+                }
+            }
+            let bytes = self.format.block_copy_size(None).unwrap_or(4);
+            for rect in &damage {
+                write_rect(
+                    queue,
+                    &full_mask.texture,
+                    *rect,
+                    1,
+                    255,
+                    &mut self.fill_bytes,
+                );
+                write_rect(queue, main_texture, *rect, bytes, 0, &mut self.fill_bytes);
+            }
+            self.mask_rects = Some(damage.clone());
+            report.repainted_pixels = union_area(&damage);
+        } else {
+            report.repainted_pixels = 0;
+        }
 
         let encode = Encode {
             pipelines: &self.pipelines,
@@ -753,14 +953,35 @@ impl Renderer for WgpuRenderer {
         for op in &plan.ops {
             encode.op(&mut encoder, op, device, queue, &mut self.handlers);
         }
+        // A window with a retained target shows all of it (RENDER-WGPU-25).
+        if let (
+            Some(frame),
+            Target::Surface {
+                retained: Some(_), ..
+            },
+        ) = (&frame, &self.target)
+        {
+            encoder.copy_texture_to_texture(
+                main_texture.as_image_copy(),
+                frame.texture.as_image_copy(),
+                wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         queue.submit([encoder.finish()]);
         if let Some(frame) = frame {
             queue.present(frame);
         }
+        self.damage_rects = damage;
         let errors = self.gpu.take_errors();
         if !errors.is_empty() {
             return Err(RenderError::Backend(errors.join("; ").into()));
         }
+        // Only a target that keeps its pixels holds this frame for the next one.
+        self.last_frame = self.retains().then_some(key);
         Ok(report)
     }
 }
@@ -861,6 +1082,12 @@ struct Plan<'s> {
     clip_boxes: Vec<Option<Rect>>,
     max_mask_depth: usize,
     max_layer_depth: usize,
+    /// The damaged device rects of a partial repaint; empty for a full one. Draws missing
+    /// all of them are left out (RENDER-WGPU-20).
+    damage: Vec<[u32; 4]>,
+    /// The partial repaint can't be limited to the damage: a custom command with a handler
+    /// (RENDER-WGPU-23) or a strongly stretched draw (RENDER-WGPU-26) reaches it.
+    needs_full: bool,
 }
 
 impl<'s> Plan<'s> {
@@ -882,6 +1109,8 @@ impl<'s> Plan<'s> {
             clip_boxes: vec![None],
             max_mask_depth: 0,
             max_layer_depth: 0,
+            damage: Vec::new(),
+            needs_full: false,
         }
     }
 
@@ -923,6 +1152,15 @@ impl<'s> Plan<'s> {
                 }
                 Command::PopClip | Command::PopTransform | Command::PopLayer => self.pop(),
                 draw if !is_drawable(draw, scene) => {}
+                // During a partial repaint, draws whose bounds miss every damaged rect are
+                // left out: the base mask would discard all of their pixels anyway.
+                draw if !self.damage.is_empty()
+                    && misses(&self.damage, self.transform, self.scale, scene, draw) => {}
+                // Anti-aliasing of a draw stretched more than 4:1 may reach past the widened
+                // damage (RENDER-WGPU-26).
+                _ if !self.damage.is_empty() && stretched(self.transform) => {
+                    self.needs_full = true;
+                }
                 Command::Fill { shape, color } => self.fill(shape, *color),
                 Command::Stroke {
                     shape,
@@ -952,6 +1190,7 @@ impl<'s> Plan<'s> {
                 }
                 Command::Custom(custom) => {
                     if renderer.handlers.contains_key(&custom.kind) {
+                        self.needs_full |= !self.damage.is_empty();
                         self.ops.push(Op::Custom {
                             kind: custom.kind,
                             target: self.surface(),
@@ -1662,10 +1901,161 @@ fn clamp_radii(shape: &RoundedRect) -> RoundedRect {
 
 /// Whether a window renderer can keep its frames in a retained target and copy them into a
 /// surface with these `usages` (RENDER-WGPU-25).
-#[cfg_attr(not(test), allow(dead_code))]
 fn presents_from_retained(usages: wgpu::TextureUsages) -> bool {
-    let _ = usages;
-    todo!("RENDER-WGPU-25")
+    usages.contains(wgpu::TextureUsages::COPY_DST)
+}
+
+/// How far, in device pixels, anti-aliasing may reach past a damaged rect's geometry
+/// (RENDER-WGPU-20, -26).
+const AA_REACH: f32 = 2.0;
+
+/// Whether `transform` stretches one axis more than 4 times the other (the ratio of its
+/// singular values; RENDER-WGPU-26). A collapsed transform draws nothing and isn't stretched.
+fn stretched(transform: Affine) -> bool {
+    let [a, b, c, d, ..] = transform.coeffs();
+    let det = a * d - b * c;
+    if det == 0.0 || !det.is_finite() {
+        return false;
+    }
+    // Squared singular values: (t ± √(t² − 4·det²)) / 2, with t the sum of squares.
+    let t = a * a + b * b + c * c + d * d;
+    let root = (t * t - 4.0 * det * det).max(0.0).sqrt();
+    let (big, small) = ((t + root) / 2.0, (t - root) / 2.0);
+    big > 16.0 * small
+}
+
+/// `rects` (scene coordinates) in device pixels `[left, top, right, bottom]`, rounded outward,
+/// widened by `AA_REACH` and clipped to the target; empty ones are left out.
+fn device_rects(rects: &[Rect], scale: f32, width: u32, height: u32, out: &mut Vec<[u32; 4]>) {
+    out.clear();
+    let (w, h) = (width as f32, height as f32);
+    for r in rects {
+        let left = ((r.left * scale).floor() - AA_REACH).clamp(0.0, w);
+        let top = ((r.top * scale).floor() - AA_REACH).clamp(0.0, h);
+        let right = ((r.right * scale).ceil() + AA_REACH).clamp(0.0, w);
+        let bottom = ((r.bottom * scale).ceil() + AA_REACH).clamp(0.0, h);
+        // NaN fails both comparisons and is left out.
+        if right > left && bottom > top {
+            out.push([left as u32, top as u32, right as u32, bottom as u32]);
+        }
+    }
+}
+
+/// The number of device pixels covered by the union of `rects` (RENDER-WGPU-24). Damage has
+/// at most 16 rects (SCENE-DAMAGE-04), so a grid over their edges is cheap.
+fn union_area(rects: &[[u32; 4]]) -> u64 {
+    let mut xs: Vec<u32> = rects.iter().flat_map(|r| [r[0], r[2]]).collect();
+    let mut ys: Vec<u32> = rects.iter().flat_map(|r| [r[1], r[3]]).collect();
+    xs.sort_unstable();
+    xs.dedup();
+    ys.sort_unstable();
+    ys.dedup();
+    let mut area = 0u64;
+    for x in xs.windows(2) {
+        for y in ys.windows(2) {
+            let inside = rects
+                .iter()
+                .any(|r| r[0] <= x[0] && x[1] <= r[2] && r[1] <= y[0] && y[1] <= r[3]);
+            if inside {
+                area += u64::from(x[1] - x[0]) * u64::from(y[1] - y[0]);
+            }
+        }
+    }
+    area
+}
+
+/// Fills `rect` of `texture` (`bytes` per pixel) with the byte `value`, through the queue.
+fn write_rect(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    [left, top, right, bottom]: [u32; 4],
+    bytes: u32,
+    value: u8,
+    buffer: &mut Vec<u8>,
+) {
+    let (w, h) = (right - left, bottom - top);
+    let len = (w * h * bytes) as usize;
+    buffer.clear();
+    buffer.resize(len, value);
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: left,
+                y: top,
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        buffer,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * bytes),
+            rows_per_image: Some(h),
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+/// Whether `draw`'s bounds (the ones damage is computed from, SCENE-DAMAGE-03) miss every
+/// damaged device rect, as in the software renderer. Conservative: unknown bounds never miss.
+fn misses(
+    damage: &[[u32; 4]],
+    transform: Affine,
+    scale: f32,
+    scene: &Scene,
+    draw: &Command,
+) -> bool {
+    let local = match draw {
+        Command::Fill { shape, .. } => shape.rect,
+        Command::Stroke { shape, width, .. } => shape.rect.inflate(width.abs() / 2.0),
+        Command::BoxShadow(shadow) => {
+            let sigma = shadow.blur_radius.max(0.0) * 0.577_35 + 0.5;
+            shadow
+                .shape
+                .rect
+                .translate(shadow.offset)
+                .inflate(shadow.spread_radius + 3.0 * sigma)
+        }
+        Command::Image(image) => image.dest,
+        Command::Custom(custom) => custom.bounds,
+        Command::GlyphRun(run) => {
+            let glyphs = scene.glyphs(run);
+            let Some(first) = glyphs.first() else {
+                return false;
+            };
+            let (mut left, mut top, mut right, mut bottom) = (first.x, first.y, first.x, first.y);
+            for glyph in glyphs {
+                left = left.min(glyph.x);
+                top = top.min(glyph.y);
+                right = right.max(glyph.x);
+                bottom = bottom.max(glyph.y);
+            }
+            Rect::from_ltrb(left, top, right, bottom)
+                .translate(tantu_core::Vec2::new(run.origin.x, run.origin.y))
+                .inflate(run.font_size.abs())
+        }
+        _ => return false,
+    };
+    let bounds = transform.transform_rect_bbox(local);
+    // One device pixel of slack for anti-aliasing.
+    let (l, t, r, b) = (
+        bounds.left * scale - 1.0,
+        bounds.top * scale - 1.0,
+        bounds.right * scale + 1.0,
+        bounds.bottom * scale + 1.0,
+    );
+    if !(l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite()) {
+        return false;
+    }
+    damage
+        .iter()
+        .all(|d| r <= d[0] as f32 || l >= d[2] as f32 || b <= d[1] as f32 || t >= d[3] as f32)
 }
 
 #[cfg(test)]

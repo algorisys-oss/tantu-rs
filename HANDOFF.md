@@ -3,15 +3,19 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: performance budgets in PLAN.md; wgpu partial repaint drafted; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
 
 - **Performance budgets** are in `PLAN.md` (decision 110), modelled on cpui's table
   (https://github.com/DEEIX-AI/cpui, reviewed this session: a CPU-only, immediate-mode Rust
   toolkit on winit, harfrust/skrifa/zeno and softbuffer, with most OS integration in-house).
-- **Waiting for the user:** the draft spec `docs/specs/render-wgpu/partial-repaint.md`
-  (Phase 5 item 1 part 2) and its six proposals. On "continue": `spec:`, `test:`, `impl:`.
+- **wgpu partial repaint is done** (decision 112, Phase 5 item 1 part 2). Three
+  amendments found while implementing are marked review: damage widened by 2 device
+  pixels, RENDER-WGPU-26 (draws stretched more than 4:1 repaint fully), and the CPU target
+  moved from 25 % to 75 % of a full frame. **Not checked in a real window yet:** run
+  `cargo run -p gallery` and look for trails around the caret, hover and scrolling.
+- **CI:** the Linux job sets `WGPU_DEBUG=0` (a Vulkan loader race on ubuntu-26.04).
 - **Widget parity with zen-ui** is a new Phase 5 item (decision 111), split in six parts.
 
 ## Resume here (2026-10-16, morning)
@@ -1482,6 +1486,22 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     data and app frame; specialist). Covered already: buttons, toggles, slider, tabs,
     tooltip, dialogs, menus, scroll, inputs with masks, combo box, data grid, splitter,
     tree, toolbar, status bar, forms, date and time pickers, virtual lists, theme, i18n, RTL.
+112. **Partial repaint in the wgpu renderer** (2026-12-14, spec
+    `docs/specs/render-wgpu/partial-repaint.md`; the user said "continue" on the six
+    proposals). Window renderers keep a retained texture in the surface's format and copy
+    all of it into the surface each frame (only when the surface allows `COPY_DST`, else full
+    repaints as before). A partial frame closes the base ("full") mask everywhere but the
+    damage and zeroes the damage in the target with `queue.write_texture` (a separate small
+    submit closes the mask after a full frame), skips draws whose bounds miss the damage,
+    and so blends through the same shaders as a full frame: partial equals full pixel for
+    pixel over every conformance Scene. Amendments found while implementing (review): the
+    shaders' anti-aliasing reaches √(stretch ratio) device pixels past a shape, so damage is
+    widened by 2 device pixels and a draw stretched more than 4:1 in the damage forces a
+    full repaint (RENDER-WGPU-26); custom commands in the damage do too (RENDER-WGPU-23).
+    The CPU target became 75 % of a full frame (measured 69 % Intel, 54 % llvmpipe), since
+    the plan still walks every entry; GPU work with readback fell from 21.0 to 13.6 ms
+    (Intel) and 73.2 to 13.5 ms (llvmpipe). Compositor damage waits for wgpu (no API in
+    30.0.1). No new crate, edge or dependency.
 
 ## Commit log
 
@@ -2131,7 +2151,14 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `3e5facb` | docs: performance budgets table in PLAN.md (frame work, reactive core, native window), modelled on cpui's |
 | `f9b6820` | docs: draft wgpu partial repaint spec for review; PLAN.md zen-ui parity item; HANDOFF.md |
 | `48aa904` | chore: pin the Linux test job to ubuntu-24.04 (lavapipe on 26.04 crashes the wgpu rule tests) |
-| _this commit_ | chore: CI sets WGPU_DEBUG=0 on Linux (a Vulkan loader race in debug labels) and unpins ubuntu-latest |
+| `70181e5` | chore: CI sets WGPU_DEBUG=0 on Linux (a Vulkan loader race in debug labels) and unpins ubuntu-latest |
+| `3e47c6e` | spec: partial repaint in the wgpu renderer agreed (RENDER-WGPU-03 amended, RENDER-WGPU-20..25) |
+| `2a365c4` | test: partial repaint in the wgpu renderer, 5 failing tests + 1 stub |
+| `a3f82d5` | spec: damage widened by 2 device pixels; RENDER-WGPU-26, strongly stretched draws repaint fully |
+| `83bc309` | test: the 2-pixel widening; RENDER-WGPU-26, failing |
+| `40276a8` | test: RENDER-WGPU-04 compares the shared counts, not the repainted-pixel measurement |
+| `1cf3519` | spec: CPU target 75 % of a full frame, with measurements |
+| _this commit_ | impl: wgpu partial repaint (retained target, damage mask, culling, fallbacks, copy to the surface); PLAN.md part 2 ticked, budgets row |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2142,9 +2169,9 @@ Phase 4's milestone is done (`examples/enterprise-dashboard`), and so are multi-
 and OS file drops. The rich clipboard, native dialogs/notifications, native menu bars and the tray are done:
 **Phase 4 is complete** (2026-10-16). **Phase 5 has started**: the first item is split in
 four (PLAN.md), and part 1 is done: damage from Scene diffs plus partial repaint in the
-software renderer (decision 109). **Next:** part 2, partial repaint in the wgpu renderer,
-drafted in `docs/specs/render-wgpu/partial-repaint.md` and waiting for review; then the
-zen-ui parity item (part 1: feedback widgets), alongside or after the performance work. RTL caret movement in
+software renderer (decision 109), and part 2, partial repaint in the wgpu renderer
+(decision 112). **Next:** part 3, layer caching (it would also lower the partial frame's
+CPU floor), or the zen-ui parity item (part 1: feedback widgets); ask the user which. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

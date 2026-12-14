@@ -36,7 +36,8 @@ Out of scope (and where it goes):
 
 - Color glyphs, hinting and exact glyph shapes under rotation or skew (as in the software
   renderer). Glyph runs are drawn since Phase 2 (RENDER-WGPU-18, -19).
-- Sharing one device between several windows, MSAA, partial repaint, layer bounds: later
+- Sharing one device between several windows, MSAA, layer bounds: later. Partial repaint:
+  [partial-repaint.md](partial-repaint.md) (Phase 5)
   (Phase 2 app runner, Phase 5).
 - The golden comparison against the software renderer: the milestone item (next spec).
 
@@ -147,7 +148,8 @@ fail. CI sets it on Linux, where Mesa's lavapipe (a software Vulkan driver) is i
   then `None`. Creation never panics; with no usable adapter it returns `NoAdapter`.
 - **RENDER-WGPU-02:** `resize` sets the size and the scale factor (1 if not finite or not positive)
   and leaves a fully transparent target of the new size.
-- **RENDER-WGPU-03:** Every `render` starts from a fully transparent target.
+- **RENDER-WGPU-03:** Every `render` starts from a fully transparent target. (Amended by
+  [partial-repaint.md](partial-repaint.md): every *full* repaint does.)
 - **RENDER-WGPU-04:** The report is `RenderReport::for_scene(scene, resources, <kind registered>)`
   plus 1 in `missing_fonts` for every glyph run with a present font that isn't hidden or invalid
   whose font data can't be read as a font (`GlyphRasterizer::readable`); such runs draw nothing.

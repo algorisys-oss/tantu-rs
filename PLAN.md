@@ -208,7 +208,7 @@ faster or more portable without changing how apps are written.
 ### Phase 5 — Polish, performance and tooling (weeks 27+)
 - [ ] Damage tracking and partial repaint; layer caching; GPU texture atlas tuning, in parts:
   - [x] damage from Scene diffs by element id; partial repaint in the software renderer (spec `docs/specs/scene/damage.md`)
-  - [ ] partial repaint in the wgpu renderer (a retained target) and compositor damage (spec `docs/specs/render-wgpu/partial-repaint.md`)
+  - [x] partial repaint in the wgpu renderer (a retained target) (spec `docs/specs/render-wgpu/partial-repaint.md`); compositor damage waits for wgpu to support it
   - [ ] layer caching
   - [ ] glyph-atlas and texture-atlas tuning
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
@@ -264,6 +264,7 @@ before merging, or raise the budget in this table with the reason in the commit 
 | Scene diff, 10 000 elements, one changed | 0.47 ms | 1 ms, and under 10 % of the full paint | one-off measurement, `docs/specs/scene/damage.md` (no bench yet) |
 | Partial software repaint of that change, 1280 × 720 | 0.58 ms | 1.2 ms | same |
 | Full software repaint of that Scene, 1280 × 720 | 16.3 ms | 33 ms | same |
+| Partial wgpu frame, CPU, one of 10 000 elements changed, 1280 × 720 | 0.565 ms (Intel Iris Xe) | 75 % of a full frame (0.813 ms) | one-off measurement, `docs/specs/render-wgpu/partial-repaint.md` (no bench yet) |
 
 ### Reactive core
 
