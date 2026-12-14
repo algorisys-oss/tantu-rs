@@ -2020,7 +2020,25 @@ fn gallery_61_kitchen_sink_toast_card() {
     tap(&mut t, "sink-show_toast");
     assert_eq!(text_of(&t, "sink-toast-state"), "Toasts: Saved, 0 queued");
     t.advance(std::time::Duration::from_millis(200));
-    t.tap(&Finder::semantics_label("Undo"));
+    // The Undo button (its label is a second element named "Undo").
+    let undo = t
+        .a11y_tree()
+        .nodes
+        .into_iter()
+        .find(|(_, n)| n.role() == tantu_test::accesskit::Role::Button && n.label() == Some("Undo"))
+        .map(|(id, _)| tantu::view::ElementId::from_raw(id.0).expect("an element id"))
+        .expect("the Undo button");
+    let position = t.rect(undo).center();
+    for kind in [
+        PointerKind::Down(PointerButton::Primary),
+        PointerKind::Up(PointerButton::Primary),
+    ] {
+        t.pointer(PointerEvent {
+            kind,
+            position,
+            modifiers: Default::default(),
+        });
+    }
     t.pump();
     t.pump();
     assert_eq!(text_of(&t, "sink-toast-state"), "Undone");
