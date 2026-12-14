@@ -1,6 +1,6 @@
 # Alert and Banner
 
-- **Status:** Agreed (2026-12-14; decided by the agent while the user was away, review)
+- **Status:** Implemented (2026-12-14; decided by the agent while the user was away, review)
 - **Crates:** `tantu-widgets` (the widgets), `tantu-theme` (two color tokens), `tantu-view`
   (a role), `tantu-a11y` (its mapping), `examples/gallery` (a kitchen-sink card)
 - **Plan item:** Phase 5, "Widget set to zen-ui parity", part 1 (feedback): `Alert` and
@@ -134,3 +134,7 @@ Decided by the agent while the user was away (review):
 4. **Banner placement.** Inline, placed by the app (no messenger queue as for toasts):
    banners stay until acted on, so a queue adds little.
 5. **Unbounded width.** 480 px, so an alert or banner in a `Row` doesn't fail.
+
+Noted while implementing (review): action buttons keep the text button's 12 px label
+padding, so their labels start 12 px right of the message (Material's text buttons do the
+same; aligning them would need a negative margin).

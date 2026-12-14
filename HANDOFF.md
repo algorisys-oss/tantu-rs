@@ -3,7 +3,7 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: Alert and Banner done; Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
 
@@ -17,9 +17,13 @@ _Last updated: 2026-12-14 (Phase 5: Toast done; Skeleton done; progress indicato
   `ScaffoldMessenger` and `SnackBar`), queued one at a time, auto-dismissed after 4 s
   unless hovered; the theme gained `inverse_primary`; the gallery's content area is a
   toaster, with a "toast" kitchen-sink card (33 cards).
-- **CI:** macOS jobs were cancelled twice without ever getting a runner (runs 49326393316
-  and 49329349158; `runner_name` empty, cancelled after 15 minutes). A GitHub capacity
-  problem, not a test failure; the failed job was re-run.
+- **`Alert` and `Banner` are done** (decision 119): inline notices in four severities
+  (the theme gained `success` and `warning`) and Flutter's `MaterialBanner`, with a new
+  `Role::Alert`; an "alerts" kitchen-sink card (34 cards).
+- **CI:** macOS jobs of runs 49326393316 and 49329349158 were cancelled without ever
+  getting a runner (`runner_name` empty, cancelled after 15 minutes; the re-run too), a
+  GitHub capacity problem. Run 49333283402 (`415d203`, Toast, which contains the progress
+  and skeleton commits) passed every job, macOS included.
 
 - **Progress indicators are done** (decision 116, the first zen-ui parity part):
   `LinearProgressIndicator` and `CircularProgressIndicator` (zen-ui's `Progress` and
@@ -1635,6 +1639,19 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     shrink-wraps its content through a private `RenderToastBox` (intrinsic width clamped
     to 288..560, then the row laid out at that width) so the action sits at the end.
     Gallery: the content area is a `Toaster`; a "toast" kitchen-sink card.
+119. **Alert and Banner** (2026-12-14, spec `docs/specs/widgets/alert.md`; decided by the
+    agent while the user was away, review). `Alert` (zen-ui's): a box tinted with its
+    severity color at 12 % over `surface`, a 1 px border at 50 %, 12 px corners, the
+    severity's Material icon, an optional title (`label` style), the message, flat action
+    buttons in the severity color and an optional close button (`tantu-alert-close`).
+    Severities Info (`primary`), Success, Warning, Error (`error`); the scheme gained
+    `success` and `warning` (tone 40 light, 80 dark of a green and an amber, THEME-05).
+    Warnings and errors are `Role::Alert` (new, AccessKit's assertive `Alert`), the others
+    `Status`; titled alerts are named by the title and described by the message. `Banner`
+    (Flutter's `MaterialBanner`): a full-width strip on `surface` with a leading icon, the
+    message, `primary` text-button actions and a bottom divider; placed by the app (no
+    messenger). Both fill a bounded width, 480 px in an unbounded one. Gallery: an
+    "alerts" kitchen-sink card.
 
 ## Commit log
 
@@ -2318,7 +2335,10 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `571c2f4` | spec: WIDGETS-TOAST-06, a fading-out toast loses its Status node and its buttons do nothing |
 | `703a787` | test: toast tests find nodes by role and advance the clock past the fade's first frame |
 | `cb77051` | test: GALLERY-61 presses the Undo button node (its label shares the name) |
-| _this commit_ | impl: Toast (Toaster, ToastController, queue, hover pause, fades, Status semantics), Button text variant, inverse_primary; gallery toaster and toast card, goldens; PLAN.md ticked |
+| `415d203` | impl: Toast (Toaster, ToastController, queue, hover pause, fades, Status semantics), Button text variant, inverse_primary; gallery toaster and toast card, goldens; PLAN.md ticked |
+| `b702996` | spec: Alert and Banner agreed (WIDGETS-ALERT-01..04, WIDGETS-BANNER-01..02, THEME-05, A11Y-TREE-16, GALLERY-62) |
+| `f83b468` | test: Alert and Banner, stubs + failing tests |
+| _this commit_ | impl: Alert (severities, title, actions, close, Alert/Status roles) and Banner; success/warning tokens, Role::Alert; gallery alerts card, goldens; PLAN.md ticked |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2333,8 +2353,8 @@ software renderer (decision 109), and part 2, partial repaint in the wgpu render
 (decision 112), part 3a, cheap clips (decision 113), part 3b, bounded layers
 (decision 114), and software glyph compositing (decision 115). Item 1's open parts all
 wait for a use case (retained layer textures, zooming text, an image atlas). The zen-ui
-parity item has started: progress indicators, `Skeleton` and `Toast` are done (decisions
-116–118). **Next:** the rest of the feedback part (`Alert`/`Banner`, `EmptyState`). RTL caret movement in
+parity item has started: progress indicators, `Skeleton`, `Toast`, `Alert` and `Banner`
+are done (decisions 116–119). **Next:** `EmptyState`, the last of the feedback part. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

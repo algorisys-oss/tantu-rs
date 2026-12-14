@@ -210,7 +210,7 @@ fn node(semantics: &Semantics) -> Node {
         R::ListBoxOption => Role::ListBoxOption,
         R::SpinButton => Role::SpinButton,
         R::ProgressIndicator => Role::ProgressIndicator,
-        R::Alert => Role::Unknown, // stub (A11Y-TREE-16)
+        R::Alert => Role::Alert,
     };
     let mut node = Node::new(role);
     if semantics.modal {

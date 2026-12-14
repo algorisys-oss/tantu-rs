@@ -41,7 +41,7 @@ pub const SECTIONS: [&str; 13] = [
 
 /// The kitchen-sink cards, in page order: (card key, the widgets it shows, as sample keys
 /// `sink-<widget>`) (GALLERY-12).
-pub const SINK_CARDS: [(&str, &[&str]); 33] = [
+pub const SINK_CARDS: [(&str, &[&str]); 34] = [
     (
         "buttons",
         &["button", "icon_button", "tooltip", "overlay_portal"],
@@ -84,6 +84,16 @@ pub const SINK_CARDS: [(&str, &[&str]); 33] = [
     ),
     ("skeleton", &["skeleton_circle", "skeleton_line", "loaded"]),
     ("toast", &["show_toast", "queue_toasts"]),
+    (
+        "alerts",
+        &[
+            "banner",
+            "alert_info",
+            "alert_success",
+            "alert_warning",
+            "alert_error",
+        ],
+    ),
     ("grid", &["data_grid"]),
     (
         "layout",
@@ -987,6 +997,7 @@ fn kitchen_sink_section() -> impl View {
             .child(progress_sink())
             .child(skeleton_sink())
             .child(toast_sink())
+            .child(alerts_sink())
             .child(sink_grid())
             .child(sink_layout())
             .child(sink_scrolling())
@@ -1429,6 +1440,65 @@ fn toast_sink() -> impl View {
             }),
         )
     })
+}
+
+/// The alerts card (GALLERY-62): a banner and the four alert severities.
+fn alerts_sink() -> impl View {
+    let (banner, error) = (signal(true), signal(true));
+    card(
+        "alerts",
+        "Alerts",
+        Column::new()
+            .cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .spacing(8.0)
+            .child(Show::new(
+                move || banner.get(),
+                move || {
+                    Keyed::new(
+                        "sink-banner",
+                        Banner::new("A new version is available.")
+                            .leading(Icons::SYSTEM_UPDATE)
+                            .action("Later", move || banner.set(false))
+                            .action("Update", move || banner.set(false)),
+                    )
+                },
+            ))
+            .child(Keyed::new(
+                "sink-alert_info",
+                Alert::new("Sync is paused while you are offline."),
+            ))
+            .child(Keyed::new(
+                "sink-alert_success",
+                Alert::new("Your changes were saved.")
+                    .severity(AlertSeverity::Success)
+                    .title("Saved"),
+            ))
+            .child(Keyed::new(
+                "sink-alert_warning",
+                Alert::new("The disk is almost full.")
+                    .severity(AlertSeverity::Warning)
+                    .action("Free space", || {}),
+            ))
+            .child(Show::new(
+                move || error.get(),
+                move || {
+                    Keyed::new(
+                        "sink-alert_error",
+                        Alert::new("The upload failed.")
+                            .severity(AlertSeverity::Error)
+                            .title("Error")
+                            .on_close(move || error.set(false)),
+                    )
+                },
+            )),
+        echo(move || {
+            format!(
+                "Banner {}, {} alerts",
+                if banner.get() { "shown" } else { "hidden" },
+                if error.get() { 4 } else { 3 }
+            )
+        }),
+    )
 }
 
 /// The clipboard card (GALLERY-55): copy the gallery's gradient, paste an image back, copy

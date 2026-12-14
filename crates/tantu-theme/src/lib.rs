@@ -139,8 +139,8 @@ impl Theme {
             inverse_surface: Color::from_argb32(0xFF31_3033),
             inverse_on_surface: Color::from_argb32(0xFFF4_EFF4),
             inverse_primary: Color::from_argb32(0xFFD0_BCFF),
-            success: Color::TRANSPARENT, // stub (THEME-05)
-            warning: Color::TRANSPARENT, // stub (THEME-05)
+            success: Color::from_argb32(0xFF38_6A20),
+            warning: Color::from_argb32(0xFF7D_5700),
             error: Color::from_argb32(0xFFB3_261E),
         })
     }
@@ -159,8 +159,8 @@ impl Theme {
             inverse_surface: Color::from_argb32(0xFFE6_E0E9),
             inverse_on_surface: Color::from_argb32(0xFF32_2F35),
             inverse_primary: Color::from_argb32(0xFF67_50A4),
-            success: Color::TRANSPARENT, // stub (THEME-05)
-            warning: Color::TRANSPARENT, // stub (THEME-05)
+            success: Color::from_argb32(0xFF9C_D67D),
+            warning: Color::from_argb32(0xFFF9_BC4B),
             error: Color::from_argb32(0xFFF2_B8B5),
         })
     }
