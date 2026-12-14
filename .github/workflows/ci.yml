@@ -32,7 +32,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Linux is pinned to 24.04: on ubuntu-26.04 (ubuntu-latest since late 2026) the newer
+        # Mesa lavapipe crashes the wgpu rule tests with SIGSEGV; they pass on 24.04's Mesa
+        # 25.2. Unpin once that is understood (HANDOFF.md, open questions).
+        os: [ubuntu-24.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
