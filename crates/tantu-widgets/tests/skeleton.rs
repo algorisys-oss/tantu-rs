@@ -7,6 +7,7 @@ use std::time::Duration;
 use tantu_test::{Finder, WidgetTester};
 use tantu_theme::Theme;
 use tantu_view::core::{Color, Rect};
+use tantu_view::layout::{CrossAxisAlignment, MainAxisSize};
 use tantu_view::reactive::{Signal, signal};
 use tantu_view::scene::{Command, RoundedRect};
 use tantu_view::{Curve, Keyed, Show, View};
@@ -96,10 +97,13 @@ fn widgets_skeleton_02_paint() {
     let scene = || {
         Center::new().child(
             Row::new()
+                .main_axis_size(MainAxisSize::Min)
                 .spacing(12.0)
                 .child(Skeleton::circle(40.0).animate(false))
                 .child(
                     Column::new()
+                        .main_axis_size(MainAxisSize::Min)
+                        .cross_axis_alignment(CrossAxisAlignment::Start)
                         .spacing(8.0)
                         .child(Skeleton::new().width(140.0).animate(false))
                         .child(Skeleton::new().width(90.0).height(12.0).animate(false)),
