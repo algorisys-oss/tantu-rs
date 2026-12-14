@@ -1,6 +1,6 @@
 # Bounded layers in the renderers (part 3b)
 
-- **Status:** Agreed (2026-12-14; the user said "continue" on the four proposals)
+- **Status:** Implemented (agreed 2026-12-14, when the user said "continue" on the four proposals)
 - **Crates:** `tantu-render-soft`, `tantu-render-wgpu`, `tantu-render-conformance` (a new
   reference Scene), `tantu-scene` (two `FrameStats` fields)
 - **Plan item:** Phase 5, "Damage tracking and partial repaint; layer caching; GPU texture
@@ -142,6 +142,23 @@ grid frames at 1280 × 720 with a 100 × 100 layer):
 
 No allocation per frame after warm-up. The results go into the spec and `PLAN.md`'s
 budgets table.
+
+**Measured** (2026-12-14, release, 1280 × 720, Intel Core i5-1235U). The machine was
+noisy, so bounded layers were also compared on and off in one process, three rounds each:
+
+| Frame | Before | After |
+|---|---|---|
+| Buttons + 100 × 100 layer, software | 9.6 ms (no layer: 3.1 ms) | 2.0 ms (no layer: 3.1 ms, within noise) |
+| Data grid + 100 × 100 layer, software | 13.4 ms (no layer: 6.2 ms) | 3.9 ms (no layer: 4.9 ms) |
+| Swatch fade frame, partial repaint, software | 8.0–9.3 ms | 0.8–1.1 ms |
+| Buttons + 100 × 100 layer, lavapipe CPU | 16.3 ms (no layer: 11.7 ms) | 8.5 ms (no layer: 9.1 ms) |
+| Data grid + 100 × 100 layer, lavapipe CPU | 25.6 ms (no layer: 19.3 ms) | 22.3 ms (no layer: 21.3 ms) |
+| Small layer, on/off A/B, software | 8.3–14.8 ms off | 2.1–7.1 ms on |
+
+A small layer now costs about what its content costs. On the Intel GPU and with a
+whole-page layer, the on/off rounds overlap: no change beyond the noise, as expected,
+since a whole-page layer still covers the target. The software fade frame is at the 1 ms
+target (1.1 ms in the noisiest run).
 
 ## Open questions
 

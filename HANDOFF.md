@@ -3,9 +3,16 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
+
+- **Bounded layers are done** (decision 114, Phase 5 item 1 part 3b). Measured first: a
+  layer cleared and composited the whole window, so one 100 × 100 layer added 6–7 ms to a
+  software frame and 5–6 ms on lavapipe. Layers are now cleared, tinted and composited only
+  over their dirty box, pixel-identical to the old path. Retained layer textures are part 3c,
+  waiting for a use case. **Committed on `phase5/layer-cache`, not pushed or merged yet.**
+  Cheap clips (below) passed CI on all six jobs (run 49274599975).
 
 - **Cheap clips are done** (decision 113, Phase 5 item 1 part 3a). Measuring gallery frames
   showed clips, not layers, dominated: the Data grid frame took 44 ms in software and
@@ -1528,6 +1535,24 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     passes). Data grid frame: software 44.2 → 5.5 ms, wgpu CPU 16.7 → 1.8 ms, 289 → 5
     passes. No new crate, edge or dependency.
 
+114. **Bounded layers** (2026-12-14, spec `docs/specs/scene/layers.md`; the user said
+    "continue" on the four proposals). Measured first: both renderers cleared and composited
+    a target-sized offscreen per layer, so a 100 × 100 fade cost 8–9 ms a software frame even
+    with partial repaint. "Layer caching" was split: 3b bounded layers (this), 3c retained
+    layer textures (waits for a use case; it needs content hashing, memory and eviction for
+    fades that last 150–300 ms). Layer offscreens are kept transparent between uses; while a
+    layer is open the renderer records the union of its draws' device bounds (the damage
+    bounds, clipped to the open clip and the target; custom commands, unknown bounds and, in
+    wgpu, draws stretched more than 4:1 dirty the whole target), and the pop tints, composites
+    and clears only that box. A nested composite counts as a draw into its parent. Software:
+    the composite is the same pattern `fill_rect` that `draw_pixmap` does, over the box.
+    wgpu: scissored overlay/composite passes and a scissored non-blending clear pass; after
+    the old path or a failed frame the next frame clears layers whole. A `layer_reuse`
+    reference Scene (golden from the old renderer), pixel identity at scales 1, 1.5 and 2 on
+    Intel Vulkan, lavapipe, GL and soft, hidden `set_layer_fast_paths` and two `FrameStats`
+    fields. Small layer: 9.6 → 2.0 ms software (Buttons), fade frame 8–9 → 0.8–1.1 ms;
+    whole-page layers unchanged. No new crate, edge or dependency.
+
 ## Commit log
 
 | Commit | Summary |
@@ -2189,7 +2214,10 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `dfc1604` | test: cheap clips, the clips reference Scene and golden + 5 failing tests |
 | `20e8ebb` | spec: RENDER-WGPU-28's mask box is widened by 2 device pixels for anti-aliasing |
 | `89ecbbd` | test: RENDER-WGPU-28 bounds the mask by the widened box |
-| _this commit_ | impl: cheap clips (scissors, bounded masks, merged render passes); PLAN.md part 3a ticked, budgets rows |
+| `6e8e922` | impl: cheap clips (scissors, bounded masks, merged render passes); PLAN.md part 3a ticked, budgets rows |
+| `2ac5ab4` | spec: bounded layers in the renderers agreed (RENDER-CONF-16, RENDER-SOFT-33..34, RENDER-WGPU-30..31); PLAN.md part 3b split |
+| `cf8682d` | test: bounded layers, the layer_reuse reference Scene and golden + 4 failing tests |
+| _this commit_ | impl: bounded layers (dirty boxes, bounded tint/composite/clear in both renderers); PLAN.md part 3b ticked, budgets row |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2201,9 +2229,10 @@ and OS file drops. The rich clipboard, native dialogs/notifications, native menu
 **Phase 4 is complete** (2026-10-16). **Phase 5 has started**: the first item is split in
 four (PLAN.md), and part 1 is done: damage from Scene diffs plus partial repaint in the
 software renderer (decision 109), and part 2, partial repaint in the wgpu renderer
-(decision 112), and part 3a, cheap clips (decision 113). **Next:** part 3b, layer caching
-(retained `Layer` offscreens; measure first, the gallery uses few layers), or the zen-ui
-parity item (part 1: feedback widgets); ask the user which. RTL caret movement in
+(decision 112), part 3a, cheap clips (decision 113), and part 3b, bounded layers
+(decision 114). **Next:** glyph-atlas and texture-atlas tuning (the last open part of item 1;
+3c, retained layer textures, waits for a use case), or the zen-ui parity item (part 1:
+feedback widgets); ask the user which. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

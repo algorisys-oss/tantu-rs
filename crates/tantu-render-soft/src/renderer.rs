@@ -60,6 +60,10 @@ pub struct SoftRenderer {
     path_mask: Option<(Mask, Option<DeviceBox>)>,
     /// Whether the clip fast paths are on (`docs/specs/scene/clips.md`).
     fast_clips: bool,
+    /// Whether bounded layers are on (`docs/specs/scene/layers.md`).
+    fast_layers: bool,
+    /// Per layer offscreen, the device box outside which it is transparent (`None`: all of it).
+    layer_dirty: Vec<Option<DeviceBox>>,
     /// Work done by the last frame.
     stats: FrameStats,
     /// Scratch space for blurred shadows.
@@ -99,6 +103,8 @@ impl SoftRenderer {
             clip_written: Vec::new(),
             path_mask: None,
             fast_clips: true,
+            fast_layers: true,
+            layer_dirty: Vec::new(),
             stats: FrameStats::default(),
             blur: blur::Scratch::default(),
             glyphs: GlyphRasterizer::new(),
@@ -133,8 +139,7 @@ impl SoftRenderer {
     /// (`docs/specs/scene/layers.md`).
     #[doc(hidden)]
     pub fn set_layer_fast_paths(&mut self, on: bool) {
-        let _ = on;
-        todo!("RENDER-SOFT-33")
+        self.fast_layers = on;
     }
 
     /// Work done by the last `render`, for tests and measurements.
@@ -277,6 +282,9 @@ impl Renderer for SoftRenderer {
             path_mask: &mut self.path_mask,
             fast_clips: self.fast_clips,
             clip_boxes: Vec::new(),
+            fast_layers: self.fast_layers,
+            layer_dirty: &mut self.layer_dirty,
+            layer_boxes: Vec::new(),
             stats: &mut self.stats,
             images: &mut self.images,
             handlers: &mut self.handlers,
@@ -326,6 +334,10 @@ impl Renderer for SoftRenderer {
                 draw if frame.fast_clips
                     && frame.clip_depth > 0
                     && frame.misses_clip(scene, draw) => {}
+                draw if frame.fast_layers && frame.layer_depth > 0 && {
+                    frame.dirty_layer(scene, draw);
+                    false
+                } => {}
                 Command::Fill { shape, color } => frame.fill(shape, *color),
                 Command::Stroke {
                     shape,
@@ -368,6 +380,21 @@ fn misses(
     scene: &Scene,
     draw: &Command,
 ) -> bool {
+    let Some([l, t, r, b]) = draw_bounds(transform, scale, scene, draw) else {
+        return false;
+    };
+    damage.iter().all(|d| {
+        r <= d.left() as f32
+            || l >= d.right() as f32
+            || b <= d.top() as f32
+            || t >= d.bottom() as f32
+    })
+}
+
+/// `draw`'s device bounds `[left, top, right, bottom]` (the ones damage is computed from,
+/// SCENE-DAMAGE-03, with one pixel of slack for anti-aliasing); `None` when unknown (custom
+/// commands, empty glyph runs, non-finite values).
+fn draw_bounds(transform: Affine, scale: f32, scene: &Scene, draw: &Command) -> Option<[f32; 4]> {
     let local = match draw {
         Command::Fill { shape, .. } => shape.rect,
         Command::Stroke { shape, width, .. } => shape.rect.inflate(width.abs() / 2.0),
@@ -382,9 +409,7 @@ fn misses(
         Command::Image(image) => image.dest,
         Command::GlyphRun(run) => {
             let glyphs = scene.glyphs(run);
-            let Some(first) = glyphs.first() else {
-                return false;
-            };
+            let first = glyphs.first()?;
             let (mut left, mut top, mut right, mut bottom) = (first.x, first.y, first.x, first.y);
             for glyph in glyphs {
                 left = left.min(glyph.x);
@@ -396,25 +421,17 @@ fn misses(
                 .translate(tantu_core::Vec2::new(run.origin.x, run.origin.y))
                 .inflate(run.font_size.abs())
         }
-        _ => return false,
+        _ => return None,
     };
     let bounds = transform.transform_rect_bbox(local);
     // One device pixel of slack for anti-aliasing.
-    let (l, t, r, b) = (
+    let device = [
         bounds.left * scale - 1.0,
         bounds.top * scale - 1.0,
         bounds.right * scale + 1.0,
         bounds.bottom * scale + 1.0,
-    );
-    if !(l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite()) {
-        return false;
-    }
-    damage.iter().all(|d| {
-        r <= d.left() as f32
-            || l >= d.right() as f32
-            || b <= d.top() as f32
-            || t >= d.bottom() as f32
-    })
+    ];
+    device.iter().all(|v| v.is_finite()).then_some(device)
 }
 
 impl fmt::Debug for SoftRenderer {
@@ -438,6 +455,10 @@ struct FrameState<'a> {
     fast_clips: bool,
     /// The device box of each open clip, outermost first.
     clip_boxes: Vec<DeviceBox>,
+    fast_layers: bool,
+    layer_dirty: &'a mut Vec<Option<DeviceBox>>,
+    /// The dirty box of each open layer, outermost first (bounded layers only).
+    layer_boxes: Vec<DeviceBox>,
     stats: &'a mut FrameStats,
     images: &'a mut HashMap<ImageId, Pixmap>,
     handlers: &'a mut HashMap<CustomKind, Box<dyn CustomHandler>>,
@@ -709,9 +730,51 @@ impl FrameState<'_> {
                 None => return,
             }
         }
-        self.layers[depth].fill(tiny_skia::Color::TRANSPARENT);
+        self.layer_dirty
+            .resize(self.layers.len().max(depth + 1), None);
+        if self.fast_layers {
+            // Bounded layers keep their offscreens transparent between uses: clear only what
+            // the old path (or a failed frame) may have left.
+            if let Some(old) = self.layer_dirty[depth].take() {
+                clear_box(&mut self.layers[depth], old);
+                self.stats.layer_pixels += old.area();
+            }
+            self.layer_boxes.push(DeviceBox::EMPTY);
+        } else {
+            self.layers[depth].fill(tiny_skia::Color::TRANSPARENT);
+            self.stats.layer_pixels += u64::from(w) * u64::from(h);
+            self.layer_dirty[depth] = Some(DeviceBox::full(w, h));
+        }
         self.layer_depth += 1;
         self.scopes.push(Scope::Layer(layer));
+    }
+
+    /// Adds `draw`'s device bounds, clipped to the open clip and the target, to the open
+    /// layer's dirty box; unknown bounds dirty the whole target.
+    fn dirty_layer(&mut self, scene: &Scene, draw: &Command) {
+        let (w, h) = (self.target.width(), self.target.height());
+        let full = DeviceBox::full(w, h);
+        let limit = self.clip_boxes.last().copied().unwrap_or(full);
+        let bounds = match draw_bounds(self.transform, self.scale, scene, draw) {
+            Some([l, t, r, b]) => {
+                let px = |v: f32| v.clamp(0.0, u32::MAX as f32) as u32;
+                DeviceBox {
+                    l: px(l.floor()),
+                    t: px(t.floor()),
+                    r: px(r.ceil()),
+                    b: px(b.ceil()),
+                }
+                .intersect(limit)
+            }
+            None => full,
+        };
+        self.extend_layer_box(bounds);
+    }
+
+    fn extend_layer_box(&mut self, bounds: DeviceBox) {
+        if let Some(top) = self.layer_boxes.last_mut() {
+            *top = top.union(bounds);
+        }
     }
 
     fn pop(&mut self) {
@@ -735,37 +798,35 @@ impl FrameState<'_> {
             return;
         };
         self.layer_depth = top;
+        // The area the layer may hold content in: its dirty box, or all of it.
+        let area = if self.fast_layers {
+            self.layer_boxes.pop().unwrap_or(DeviceBox::EMPTY)
+        } else {
+            let pixmap = &self.layers[top];
+            DeviceBox::full(pixmap.width(), pixmap.height())
+        };
+        if !area.is_empty() {
+            self.stats.layers += 1;
+        }
         let (below, rest) = self.layers.split_at_mut(top);
         let pixmap = &mut rest[0];
-        if let Some(overlay) = layer.overlay_color.filter(|c| color_is_finite(*c)) {
-            if let Some(full) =
-                tiny_skia::Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32)
-            {
-                let mut paint = solid_paint(overlay);
-                paint.blend_mode = BlendMode::SourceAtop;
-                paint.anti_alias = false;
-                pixmap.fill_rect(full, &paint, Transform::identity(), None);
+        let composited = composite_area(
+            pixmap,
+            below.last_mut().unwrap_or(&mut *self.target),
+            layer,
+            area,
+        );
+        if composited {
+            self.stats.layer_pixels += area.area();
+        }
+        if self.fast_layers {
+            clear_box(pixmap, area);
+            self.stats.layer_pixels += area.area();
+            if composited {
+                // The composite is a draw into the layer below, if any.
+                self.extend_layer_box(area);
             }
         }
-        // NaN opacity counts as 0 (scene.md, drawing semantics 10).
-        let opacity = if layer.opacity.is_nan() {
-            0.0
-        } else {
-            layer.opacity.clamp(0.0, 1.0)
-        };
-        if opacity <= 0.0 {
-            return;
-        }
-        let paint = PixmapPaint {
-            opacity,
-            blend_mode: BlendMode::SourceOver,
-            quality: FilterQuality::Nearest,
-        };
-        let dest = match below.last_mut() {
-            Some(pixmap) => pixmap,
-            None => &mut *self.target,
-        };
-        dest.draw_pixmap(0, 0, pixmap.as_ref(), &paint, Transform::identity(), None);
     }
 
     fn fill(&mut self, shape: &RoundedRect, color: Color) {
@@ -1219,6 +1280,67 @@ fn push_rounded_rect(pb: &mut PathBuilder, shape: &RoundedRect) {
     pb.close();
 }
 
+/// Applies `layer`'s overlay color to `pixmap` and composites it onto `dest`, both over
+/// `area` only (outside it the layer is transparent, so the result is the same, RENDER-SOFT-33);
+/// returns whether anything was composited.
+fn composite_area(pixmap: &mut Pixmap, dest: &mut Pixmap, layer: Layer, area: DeviceBox) -> bool {
+    let full = DeviceBox::full(pixmap.width(), pixmap.height());
+    let Some(rect) =
+        tiny_skia::Rect::from_ltrb(area.l as f32, area.t as f32, area.r as f32, area.b as f32)
+    else {
+        return false;
+    };
+    if let Some(overlay) = layer.overlay_color.filter(|c| color_is_finite(*c)) {
+        let mut paint = solid_paint(overlay);
+        paint.blend_mode = BlendMode::SourceAtop;
+        paint.anti_alias = false;
+        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+    }
+    // NaN opacity counts as 0 (scene.md, drawing semantics 10).
+    let opacity = if layer.opacity.is_nan() {
+        0.0
+    } else {
+        layer.opacity.clamp(0.0, 1.0)
+    };
+    if opacity <= 0.0 {
+        return false;
+    }
+    if area == full {
+        let paint = PixmapPaint {
+            opacity,
+            blend_mode: BlendMode::SourceOver,
+            quality: FilterQuality::Nearest,
+        };
+        dest.draw_pixmap(0, 0, pixmap.as_ref(), &paint, Transform::identity(), None);
+    } else {
+        // What `draw_pixmap` does, over `area` instead of the whole pixmap.
+        let paint = tiny_skia::Paint {
+            shader: tiny_skia::Pattern::new(
+                pixmap.as_ref(),
+                tiny_skia::SpreadMode::Pad,
+                FilterQuality::Nearest,
+                opacity,
+                Transform::identity(),
+            ),
+            blend_mode: BlendMode::SourceOver,
+            anti_alias: false,
+            ..tiny_skia::Paint::default()
+        };
+        dest.fill_rect(rect, &paint, Transform::identity(), None);
+    }
+    true
+}
+
+/// Makes `area` of `pixmap` transparent.
+fn clear_box(pixmap: &mut Pixmap, area: DeviceBox) {
+    let width = pixmap.width() as usize * 4;
+    let (l, r) = (area.l as usize * 4, area.r as usize * 4);
+    let data = pixmap.data_mut();
+    for y in area.t as usize..area.b as usize {
+        data[y * width + l..y * width + r].fill(0);
+    }
+}
+
 /// A rectangle of whole device pixels `l..r × t..b`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DeviceBox {
@@ -1254,6 +1376,21 @@ impl DeviceBox {
             0
         } else {
             u64::from(self.r - self.l) * u64::from(self.b - self.t)
+        }
+    }
+
+    fn union(self, other: DeviceBox) -> DeviceBox {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        DeviceBox {
+            l: self.l.min(other.l),
+            t: self.t.min(other.t),
+            r: self.r.max(other.r),
+            b: self.b.max(other.b),
         }
     }
 

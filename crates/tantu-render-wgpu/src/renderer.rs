@@ -169,6 +169,10 @@ pub struct WgpuRenderer {
     fill_bytes: Vec<u8>,
     /// Whether the clip fast paths and pass merging are on (`docs/specs/scene/clips.md`).
     fast_clips: bool,
+    /// Whether bounded layers are on (`docs/specs/scene/layers.md`).
+    fast_layers: bool,
+    /// Whether every layer texture is transparent (after a frame drawn with bounded layers).
+    layers_clean: bool,
     /// Work done by the last frame.
     stats: FrameStats,
 }
@@ -473,6 +477,8 @@ impl WgpuRenderer {
             mask_rects: None,
             fill_bytes: Vec::new(),
             fast_clips: true,
+            fast_layers: true,
+            layers_clean: true,
             stats: FrameStats::default(),
         }
     }
@@ -502,8 +508,7 @@ impl WgpuRenderer {
     /// (`docs/specs/scene/layers.md`).
     #[doc(hidden)]
     pub fn set_layer_fast_paths(&mut self, on: bool) {
-        let _ = on;
-        todo!("RENDER-WGPU-30")
+        self.fast_layers = on;
     }
 
     /// Work done by the last `render`, for tests and measurements.
@@ -753,8 +758,10 @@ impl Renderer for WgpuRenderer {
         }
         let result = self.render_frame(scene, resources);
         if result.is_err() {
-            // The target may hold anything now: the next frame repaints fully (RENDER-WGPU-20).
+            // The target may hold anything now: the next frame repaints fully (RENDER-WGPU-20),
+            // and clears every layer texture whole.
             self.last_frame = None;
+            self.layers_clean = false;
         }
         result
     }
@@ -785,6 +792,8 @@ impl WgpuRenderer {
             let mut attempt_report = *report;
             let mut plan = Plan::new(self.scale_factor, (self.width, self.height));
             plan.fast = self.fast_clips;
+            plan.fast_layers = self.fast_layers;
+            plan.layers_clean = self.layers_clean;
             plan.damage.extend_from_slice(damage);
             plan.walk(scene, resources, self, &mut attempt_report);
             if !plan.atlas_full || attempt >= 4 || !self.make_atlas_room(attempt == 0) {
@@ -922,14 +931,24 @@ impl WgpuRenderer {
             label: Some("tantu frame"),
         });
         let passes = std::cell::Cell::new(0u32);
+        let area_pixels = |a: &[u32; 4]| u64::from(a[2] - a[0]) * u64::from(a[3] - a[1]);
         for op in &plan.ops {
-            if let Op::Clip { area, .. } = op {
-                let pixels = u64::from(area[2] - area[0]) * u64::from(area[3] - area[1]);
-                self.stats.masks_built += 1;
-                self.stats.paths_rasterized += 1;
-                self.stats.mask_pixels += 2 * pixels;
+            match op {
+                Op::Clip { area, .. } => {
+                    self.stats.masks_built += 1;
+                    self.stats.paths_rasterized += 1;
+                    self.stats.mask_pixels += 2 * area_pixels(area);
+                }
+                Op::Composite { area, .. } | Op::ClearArea { area, .. } => {
+                    self.stats.layer_pixels += area_pixels(area);
+                }
+                Op::ClearLayer(_) => {
+                    self.stats.layer_pixels += u64::from(self.width) * u64::from(self.height);
+                }
+                _ => {}
             }
         }
+        self.stats.layers = plan.layers_drawn;
         if !partial {
             passes.set(2);
             clear(&mut encoder, main_view, wgpu::Color::TRANSPARENT);
@@ -1041,6 +1060,8 @@ impl WgpuRenderer {
         }
         // Only a target that keeps its pixels holds this frame for the next one.
         self.last_frame = self.retains().then_some(key);
+        // Bounded layers leave every layer texture transparent; the old path doesn't.
+        self.layers_clean = self.fast_layers;
         Ok(report)
     }
 }
@@ -1102,13 +1123,24 @@ enum Op<'s> {
         instance: u32,
         area: [u32; 4],
     },
-    /// Apply an overlay color to a layer.
-    Overlay { layer: usize, instance: u32 },
-    /// Composite a layer onto the surface below it.
+    /// Apply an overlay color to a layer, inside `area`.
+    Overlay {
+        layer: usize,
+        instance: u32,
+        area: [u32; 4],
+    },
+    /// Composite a layer onto the surface below it, inside `area`.
     Composite {
         layer: usize,
         dst: Surface,
         instance: u32,
+        area: [u32; 4],
+    },
+    /// Make `area` of a layer transparent again (bounded layers keep layers clean).
+    ClearArea {
+        layer: usize,
+        instance: u32,
+        area: [u32; 4],
     },
     /// Call a custom handler.
     Custom {
@@ -1165,6 +1197,14 @@ struct Plan<'s> {
     clip_scopes: Vec<(bool, [u32; 4])>,
     /// Whether the clip fast paths are on (`docs/specs/scene/clips.md`).
     fast: bool,
+    /// Whether bounded layers are on (`docs/specs/scene/layers.md`).
+    fast_layers: bool,
+    /// Whether every layer texture is transparent at the start of the frame.
+    layers_clean: bool,
+    /// The dirty box of each open layer (bounded layers only).
+    layer_boxes: Vec<[u32; 4]>,
+    /// Layers drawn this frame.
+    layers_drawn: u32,
     max_mask_depth: usize,
     max_layer_depth: usize,
     /// The damaged device rects of a partial repaint; empty for a full one. Draws missing
@@ -1194,6 +1234,10 @@ impl<'s> Plan<'s> {
             clip_boxes: vec![None],
             clip_scopes: vec![(false, [0, 0, size.0, size.1])],
             fast: true,
+            fast_layers: true,
+            layers_clean: true,
+            layer_boxes: Vec::new(),
+            layers_drawn: 0,
             max_mask_depth: 0,
             max_layer_depth: 0,
             damage: Vec::new(),
@@ -1232,7 +1276,16 @@ impl<'s> Plan<'s> {
                 }
                 Command::PushClip(clip) => self.push_clip(clip),
                 Command::PushLayer(layer) => {
-                    self.ops.push(Op::ClearLayer(self.layer_depth));
+                    if self.fast_layers {
+                        // Layers are kept transparent between uses; only after the old path or
+                        // a failed frame are they cleared whole.
+                        if !self.layers_clean {
+                            self.ops.push(Op::ClearLayer(self.layer_depth));
+                        }
+                        self.layer_boxes.push([0; 4]);
+                    } else {
+                        self.ops.push(Op::ClearLayer(self.layer_depth));
+                    }
                     self.layer_depth += 1;
                     self.max_layer_depth = self.max_layer_depth.max(self.layer_depth);
                     self.scopes.push(Scope::Layer(*layer));
@@ -1250,6 +1303,10 @@ impl<'s> Plan<'s> {
                 }
                 // A draw whose bounds miss the open clip's scissor would be cut away entirely.
                 draw if self.fast && self.misses_scissor(scene, draw) => {}
+                draw if self.fast_layers && self.layer_depth > 0 && {
+                    self.dirty_layer(scene, draw);
+                    false
+                } => {}
                 Command::Fill { shape, color } => self.fill(shape, *color),
                 Command::Stroke {
                     shape,
@@ -1533,6 +1590,17 @@ impl<'s> Plan<'s> {
             return;
         };
         self.layer_depth = index;
+        // Where the layer may hold content: its dirty box, or all of it on the old path.
+        let full = [0, 0, self.size.0, self.size.1];
+        let area = if self.fast_layers {
+            self.layer_boxes.pop().unwrap_or([0; 4])
+        } else {
+            full
+        };
+        if area[2] <= area[0] || area[3] <= area[1] {
+            return; // nothing was drawn into it
+        }
+        self.layers_drawn += 1;
         if let Some(overlay) = layer.overlay_color.filter(|c| color_is_finite(*c)) {
             let instance = (self.full.len() / FULL_FLOATS) as u32;
             let mut params = [0.0; FULL_FLOATS];
@@ -1541,6 +1609,7 @@ impl<'s> Plan<'s> {
             self.ops.push(Op::Overlay {
                 layer: index,
                 instance,
+                area,
             });
         }
         let opacity = if layer.opacity.is_nan() {
@@ -1548,18 +1617,52 @@ impl<'s> Plan<'s> {
         } else {
             layer.opacity.clamp(0.0, 1.0)
         };
-        if opacity <= 0.0 {
-            return;
+        if opacity > 0.0 {
+            let instance = (self.full.len() / FULL_FLOATS) as u32;
+            let mut params = [0.0; FULL_FLOATS];
+            params[0] = opacity;
+            self.full.extend_from_slice(&params);
+            self.ops.push(Op::Composite {
+                layer: index,
+                dst: self.surface(),
+                instance,
+                area,
+            });
+            // The composite is a draw into the layer below, if any.
+            if let Some(below) = self.layer_boxes.last_mut() {
+                *below = union_box(*below, area);
+            }
         }
-        let instance = (self.full.len() / FULL_FLOATS) as u32;
-        let mut params = [0.0; FULL_FLOATS];
-        params[0] = opacity;
-        self.full.extend_from_slice(&params);
-        self.ops.push(Op::Composite {
-            layer: index,
-            dst: self.surface(),
-            instance,
-        });
+        if self.fast_layers {
+            let instance = (self.full.len() / FULL_FLOATS) as u32;
+            self.full.extend_from_slice(&[0.0; FULL_FLOATS]);
+            self.ops.push(Op::ClearArea {
+                layer: index,
+                instance,
+                area,
+            });
+        }
+    }
+
+    /// Adds `draw`'s device bounds (widened for anti-aliasing, clipped to the open clip's
+    /// scissor) to the open layer's dirty box; a custom command, unknown bounds or a draw
+    /// stretched more than 4:1 dirty the whole target.
+    fn dirty_layer(&mut self, scene: &Scene, draw: &Command) {
+        let full = [0, 0, self.size.0, self.size.1];
+        let bounds = match draw_bounds(self.transform, self.scale, scene, draw) {
+            Some([l, t, r, b])
+                if !matches!(draw, Command::Custom(_)) && !stretched(self.transform) =>
+            {
+                // `draw_bounds` has 1 px of slack; the shaders' anti-aliasing needs AA_REACH.
+                let extra = AA_REACH - 1.0;
+                let device = Rect::from_ltrb(l - extra, t - extra, r + extra, b + extra);
+                intersect_box(self.scissor(), round_box(device, f32::floor, self.size))
+            }
+            _ => full,
+        };
+        if let Some(top) = self.layer_boxes.last_mut() {
+            *top = union_box(*top, bounds);
+        }
     }
 
     /// Local units per device pixel, for anti-aliasing margins; `None` if the transform
@@ -1930,13 +2033,34 @@ impl Encode<'_> {
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..3, instance..instance + 1);
             }
-            Op::Overlay { layer, instance } => {
+            Op::Overlay {
+                layer,
+                instance,
+                area,
+            } => {
                 let Some(buffer) = self.full_buffer else {
                     return;
                 };
                 self.passes.set(self.passes.get() + 1);
                 let mut pass = begin(encoder, &self.layers[layer].view, wgpu::LoadOp::Load);
+                pass.set_scissor_rect(area[0], area[1], area[2] - area[0], area[3] - area[1]);
                 pass.set_pipeline(&self.pipelines.for_format(COLOR_FORMAT).overlay);
+                pass.set_bind_group(0, self.globals, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..3, instance..instance + 1);
+            }
+            Op::ClearArea {
+                layer,
+                instance,
+                area,
+            } => {
+                let Some(buffer) = self.full_buffer else {
+                    return;
+                };
+                self.passes.set(self.passes.get() + 1);
+                let mut pass = begin(encoder, &self.layers[layer].view, wgpu::LoadOp::Load);
+                pass.set_scissor_rect(area[0], area[1], area[2] - area[0], area[3] - area[1]);
+                pass.set_pipeline(&self.pipelines.clear_layer);
                 pass.set_bind_group(0, self.globals, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..3, instance..instance + 1);
@@ -1945,6 +2069,7 @@ impl Encode<'_> {
                 layer,
                 dst,
                 instance,
+                area,
             } => {
                 let Some(buffer) = self.full_buffer else {
                     return;
@@ -1952,6 +2077,7 @@ impl Encode<'_> {
                 let (view, format) = self.view(dst);
                 self.passes.set(self.passes.get() + 1);
                 let mut pass = begin(encoder, view, wgpu::LoadOp::Load);
+                pass.set_scissor_rect(area[0], area[1], area[2] - area[0], area[3] - area[1]);
                 pass.set_pipeline(&self.pipelines.for_format(format).composite);
                 pass.set_bind_group(0, self.globals, &[]);
                 pass.set_bind_group(1, &self.layers[layer].bind_group, &[]);
@@ -2127,6 +2253,21 @@ fn round_box(r: Rect, low: fn(f32) -> f32, size: (u32, u32)) -> [u32; 4] {
     ]
 }
 
+/// The smallest device box holding both; an empty one counts as nothing.
+fn union_box(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    let empty = |x: [u32; 4]| x[2] <= x[0] || x[3] <= x[1];
+    match (empty(a), empty(b)) {
+        (true, _) => b,
+        (_, true) => a,
+        _ => [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ],
+    }
+}
+
 /// The intersection of two device boxes; an empty one is all zeros.
 fn intersect_box(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
     let r = [
@@ -2248,6 +2389,18 @@ fn misses(
     scene: &Scene,
     draw: &Command,
 ) -> bool {
+    let Some([l, t, r, b]) = draw_bounds(transform, scale, scene, draw) else {
+        return false;
+    };
+    damage
+        .iter()
+        .all(|d| r <= d[0] as f32 || l >= d[2] as f32 || b <= d[1] as f32 || t >= d[3] as f32)
+}
+
+/// `draw`'s device bounds `[left, top, right, bottom]` (the ones damage is computed from,
+/// SCENE-DAMAGE-03, with one pixel of slack); `None` when unknown (an empty glyph run,
+/// non-finite values, a command that draws nothing).
+fn draw_bounds(transform: Affine, scale: f32, scene: &Scene, draw: &Command) -> Option<[f32; 4]> {
     let local = match draw {
         Command::Fill { shape, .. } => shape.rect,
         Command::Stroke { shape, width, .. } => shape.rect.inflate(width.abs() / 2.0),
@@ -2263,9 +2416,7 @@ fn misses(
         Command::Custom(custom) => custom.bounds,
         Command::GlyphRun(run) => {
             let glyphs = scene.glyphs(run);
-            let Some(first) = glyphs.first() else {
-                return false;
-            };
+            let first = glyphs.first()?;
             let (mut left, mut top, mut right, mut bottom) = (first.x, first.y, first.x, first.y);
             for glyph in glyphs {
                 left = left.min(glyph.x);
@@ -2277,22 +2428,17 @@ fn misses(
                 .translate(tantu_core::Vec2::new(run.origin.x, run.origin.y))
                 .inflate(run.font_size.abs())
         }
-        _ => return false,
+        _ => return None,
     };
     let bounds = transform.transform_rect_bbox(local);
     // One device pixel of slack for anti-aliasing.
-    let (l, t, r, b) = (
+    let device = [
         bounds.left * scale - 1.0,
         bounds.top * scale - 1.0,
         bounds.right * scale + 1.0,
         bounds.bottom * scale + 1.0,
-    );
-    if !(l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite()) {
-        return false;
-    }
-    damage
-        .iter()
-        .all(|d| r <= d[0] as f32 || l >= d[2] as f32 || b <= d[1] as f32 || t >= d[3] as f32)
+    ];
+    device.iter().all(|v| v.is_finite()).then_some(device)
 }
 
 #[cfg(test)]

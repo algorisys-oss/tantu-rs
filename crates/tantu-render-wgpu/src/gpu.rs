@@ -98,6 +98,8 @@ pub(crate) struct Pipelines {
     /// For the target format, then (if different) for `COLOR_FORMAT` (layers).
     pub(crate) color: Vec<(wgpu::TextureFormat, ColorPipelines)>,
     pub(crate) clip: wgpu::RenderPipeline,
+    /// Writes its instance's `p0` (transparent) over a layer, without blending.
+    pub(crate) clear_layer: wgpu::RenderPipeline,
 }
 
 const PREMULTIPLIED_OVER: wgpu::BlendState = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
@@ -314,6 +316,14 @@ impl Pipelines {
             MASK_FORMAT,
             MULTIPLY,
         );
+        let clear_layer = pipeline(
+            &full_layout,
+            "vs_full",
+            "fs_overlay",
+            instance_layout(&FULL_ATTRIBUTES, FULL_FLOATS),
+            COLOR_FORMAT,
+            wgpu::BlendState::REPLACE,
+        );
         Pipelines {
             globals_layout,
             pixel_layout,
@@ -322,6 +332,7 @@ impl Pipelines {
             linear,
             color,
             clip,
+            clear_layer,
         }
     }
 
