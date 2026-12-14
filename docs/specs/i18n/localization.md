@@ -178,6 +178,7 @@ impl Localizations {
 | `tantu-dock-close` | Close { $title } | `DockArea` tab close button |
 | `tantu-dock-resize` | Resize { $title } | `DockArea` divider (`Resize` alone without a panel) |
 | `tantu-toast-close` | Close | `Toast`: close button ([toast](../widgets/toast.md)) |
+| `tantu-alert-close` | Close | `Alert`: close button ([alert](../widgets/alert.md)) |
 
 ## Performance and allocation
 
