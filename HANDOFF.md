@@ -2130,7 +2130,8 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `9aff071` | impl: Scene::diff_damage, repainted_pixels, partial repaint in the software renderer, headless damage area, the runner's previous Scene; PLAN.md part 1 ticked |
 | `3e5facb` | docs: performance budgets table in PLAN.md (frame work, reactive core, native window), modelled on cpui's |
 | `f9b6820` | docs: draft wgpu partial repaint spec for review; PLAN.md zen-ui parity item; HANDOFF.md |
-| _this commit_ | chore: pin the Linux test job to ubuntu-24.04 (lavapipe on 26.04 crashes the wgpu rule tests) |
+| `48aa904` | chore: pin the Linux test job to ubuntu-24.04 (lavapipe on 26.04 crashes the wgpu rule tests) |
+| _this commit_ | chore: CI sets WGPU_DEBUG=0 on Linux (a Vulkan loader race in debug labels) and unpins ubuntu-latest |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2151,12 +2152,12 @@ Benchmarks and native 60 fps validation stay **local only** on recorded mid-rang
 
 ## Open questions
 
-- **The wgpu rule tests crash on ubuntu-26.04's lavapipe** (found 2026-12-14). GitHub moved
-  `ubuntu-latest` to 26.04 and its newer Mesa crashes `tantu-render-wgpu`'s
-  `tests/rules.rs` with SIGSEGV after a few tests (runs 49221253569, 49224072294); the same
-  tests pass on 24.04 (CI and locally, Mesa 25.2). The Linux test job is pinned to
-  `ubuntu-24.04`. Next: reproduce in an `ubuntu:26.04` container to find the crashing
-  test and whether it is a Mesa bug or something wgpu or Tantu can avoid, then unpin.
+- **Report the Vulkan loader race upstream** (found 2026-12-14). On ubuntu-26.04 (Vulkan
+  loader 1.4.341, Mesa 26.2.4) creating wgpu devices on several threads segfaults inside
+  `vkSetDebugUtilsObjectNameEXT` (from `request_device`, debug builds only): `tests/rules.rs`
+  in parallel crashed 6 times in 8, and passed 8 in 8 with `WGPU_DEBUG=0` or one test at a
+  time. CI's Linux step sets `WGPU_DEBUG=0` and runs on `ubuntu-latest` again. Worth an
+  issue in Vulkan-Loader (or Mesa) with that backtrace.
 - **DataGrid native 60 fps remains unverified.** Part 7 implements repeatable scrolling
   and redraw-tick cadence statistics, with GPU/compositor delivery checked on recorded hardware.
   Headless CPU timing is separate evidence. The example is complete; native presentation remains a manual check.

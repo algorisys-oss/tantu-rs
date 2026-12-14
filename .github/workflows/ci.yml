@@ -32,10 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux is pinned to 24.04: on ubuntu-26.04 (ubuntu-latest since late 2026) the newer
-        # Mesa lavapipe crashes the wgpu rule tests with SIGSEGV; they pass on 24.04's Mesa
-        # 25.2. Unpin once that is understood (HANDOFF.md, open questions).
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +45,10 @@ jobs:
           sudo apt-get install -y mesa-vulkan-drivers
           echo "TANTU_REQUIRE_GPU=1" >> "$GITHUB_ENV"
           echo "WGPU_BACKEND=vulkan" >> "$GITHUB_ENV"
+          # No debug labels on GPU objects: the Vulkan loader of ubuntu-26.04 (1.4.341) races
+          # in vkSetDebugUtilsObjectNameEXT when tests create devices on several threads, and
+          # the wgpu tests segfault (6 runs in 8; 0 in 8 with this set).
+          echo "WGPU_DEBUG=0" >> "$GITHUB_ENV"
       # Bounded correctness tests only; performance benchmarks/native stress trials stay local.
       - run: cargo test --workspace --all-features
       # The facade without its default backends (FACADE-APP-08: `run` reports Unsupported).
