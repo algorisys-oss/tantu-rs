@@ -3,7 +3,16 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-10-16 (Phase 4 complete; Phase 5 item 1 part 1, damage and partial software repaint, done)_
+_Last updated: 2026-12-14 (Phase 5: performance budgets in PLAN.md; wgpu partial repaint drafted; zen-ui parity item added)_
+
+## Resume here (2026-12-14)
+
+- **Performance budgets** are in `PLAN.md` (decision 110), modelled on cpui's table
+  (https://github.com/DEEIX-AI/cpui, reviewed this session: a CPU-only, immediate-mode Rust
+  toolkit on winit, harfrust/skrifa/zeno and softbuffer, with most OS integration in-house).
+- **Waiting for the user:** the draft spec `docs/specs/render-wgpu/partial-repaint.md`
+  (Phase 5 item 1 part 2) and its six proposals. On "continue": `spec:`, `test:`, `impl:`.
+- **Widget parity with zen-ui** is a new Phase 5 item (decision 111), split in six parts.
 
 ## Resume here (2026-10-16, morning)
 
@@ -1465,6 +1474,14 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     the reference laptop. Native-window rows (cold start, idle frames, cadence, idle memory,
     binary size) are not measured yet. Follow-ups: a bench target for the damage numbers,
     re-running the reactive baselines on Rust 1.88.
+111. **zen-ui is the component reference** (2026-12-14; the user said its builder,
+    https://algorisys-technologies.github.io/zen-ui/builder-solid/, is the full UI reference
+    beyond PLAN.md, "the look and feel might change", and said "ok" to adding an item).
+    A Phase 5 item "Widget set to zen-ui parity" lists the missing components in six parts,
+    most useful first (feedback; surfaces and display; disclosure and navigation; inputs;
+    data and app frame; specialist). Covered already: buttons, toggles, slider, tabs,
+    tooltip, dialogs, menus, scroll, inputs with masks, combo box, data grid, splitter,
+    tree, toolbar, status bar, forms, date and time pickers, virtual lists, theme, i18n, RTL.
 
 ## Commit log
 
@@ -2111,7 +2128,8 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `2feec19` | test: RENDER-SOFT-30 recolors one draw command at a time |
 | `39a008a` | test: damage tests pass clippy |
 | `9aff071` | impl: Scene::diff_damage, repainted_pixels, partial repaint in the software renderer, headless damage area, the runner's previous Scene; PLAN.md part 1 ticked |
-| _this commit_ | docs: performance budgets table in PLAN.md (frame work, reactive core, native window), modelled on cpui's |
+| `3e5facb` | docs: performance budgets table in PLAN.md (frame work, reactive core, native window), modelled on cpui's |
+| _this commit_ | docs: draft wgpu partial repaint spec for review; PLAN.md zen-ui parity item; HANDOFF.md |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2122,8 +2140,9 @@ Phase 4's milestone is done (`examples/enterprise-dashboard`), and so are multi-
 and OS file drops. The rich clipboard, native dialogs/notifications, native menu bars and the tray are done:
 **Phase 4 is complete** (2026-10-16). **Phase 5 has started**: the first item is split in
 four (PLAN.md), and part 1 is done: damage from Scene diffs plus partial repaint in the
-software renderer (decision 109). **Next:** part 2, partial repaint in the wgpu renderer
-(a retained target texture copied to the surface) and compositor damage; draft a spec. RTL caret movement in
+software renderer (decision 109). **Next:** part 2, partial repaint in the wgpu renderer,
+drafted in `docs/specs/render-wgpu/partial-repaint.md` and waiting for review; then the
+zen-ui parity item (part 1: feedback widgets), alongside or after the performance work. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

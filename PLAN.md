@@ -208,9 +208,16 @@ faster or more portable without changing how apps are written.
 ### Phase 5 — Polish, performance and tooling (weeks 27+)
 - [ ] Damage tracking and partial repaint; layer caching; GPU texture atlas tuning, in parts:
   - [x] damage from Scene diffs by element id; partial repaint in the software renderer (spec `docs/specs/scene/damage.md`)
-  - [ ] partial repaint in the wgpu renderer (a retained target) and compositor damage
+  - [ ] partial repaint in the wgpu renderer (a retained target) and compositor damage (draft spec `docs/specs/render-wgpu/partial-repaint.md`)
   - [ ] layer caching
   - [ ] glyph-atlas and texture-atlas tuning
+- [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
+  - [ ] feedback: `Progress`, `Loading` (spinner), `Skeleton`, `Toast`, `Alert`, `Banner`, `EmptyState`
+  - [ ] surfaces and display: `Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`, `Kbd`/shortcut hints
+  - [ ] disclosure and navigation: `Accordion`, `Collapsible`, `Breadcrumb`, `Pagination`, `Sidebar`, `Stepper`, `Popover`, `Sheet`/`Drawer`
+  - [ ] inputs: `NumberField`, `PasswordInput`, `Search`, `TagInput`, `InputOTP`, range and vertical `Slider`, `MultiCombobox`, `TreeSelect`, `DateRangePicker`, `DateTimePicker`, `ColorPicker`, `Rating`
+  - [ ] data and app frame: `TreeTable`, charts, `Timeline`, `SortableList`, `FilterBar`, `ShellBar`, `PageHeader`, object-page layouts
+  - [ ] specialist (later, possibly separate crates): Gantt, event calendar, pivot, code editor, rich-text editor, map, QR codes, camera, manufacturing widgets
 - [ ] Profiling overlay (frame time, rebuild/relayout counts); `tracing` spans throughout
 - [ ] Hot reload (theme and assets first, then view code via dylib or WASM host, the Knots-style approach)
 - [ ] Inspector / devtools (element tree, layout bounds, signals graph), drawn as ordinary Scene commands so it works on every renderer
