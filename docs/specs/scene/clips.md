@@ -93,8 +93,10 @@ Out of scope:
 
 ## Public API
 
-No public API change. Two hidden items on both renderers, for the tests only (they are
-`#[doc(hidden)]` and not part of the documented API; see open question 2):
+No public API change. Hidden items on both renderers, for the tests only (they are
+`#[doc(hidden)]` and not part of the documented API; see open question 2). `FrameStats`
+lives in `tantu-scene`, next to `RenderReport`, so both renderers share it (amendment made
+while writing the tests, review):
 
 ```rust
 impl WgpuRenderer /* and SoftRenderer */ {
@@ -116,6 +118,9 @@ pub struct FrameStats {
     pub masks_built: u32,
     /// Mask pixels written while building clips (copies, fills and clip draws).
     pub mask_pixels: u64,
+    /// Clip paths rasterized into a mask (the software renderer; pixel-aligned rectangle
+    /// clips rasterize none). wgpu counts its clip draws here.
+    pub paths_rasterized: u32,
     /// Render passes begun (wgpu; 0 for the software renderer).
     pub passes: u32,
 }
@@ -140,7 +145,8 @@ pub struct FrameStats {
   off; partial repaints (RENDER-SOFT-30) still equal full ones.
 - **RENDER-SOFT-32:** A clip's mask work covers only its device bounding box: on the
   `clips` Scene at scale factor 8 (800 × 800), `mask_pixels` is at most the sum of
-  twice each clip's box area. A pixel-aligned rectangle clip rasterizes no path.
+  twice each clip's box area. A pixel-aligned rectangle clip rasterizes no path
+  (`paths_rasterized` counts only the other clips).
 - **RENDER-WGPU-27:** With the fast paths on, the wgpu renderer draws every reference
   Scene, at scale factors 1, 1.5 and 2, pixel-identically to the same renderer with them
   off; partial repaints (RENDER-WGPU-22) still equal full ones.

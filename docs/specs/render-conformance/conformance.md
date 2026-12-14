@@ -219,7 +219,8 @@ pub fn match_images(
 ### The reference set
 
 - **RENDER-CONF-08:** `reference_scenes()` holds exactly `shapes_and_strokes`, `shadows`, `images`,
-  `clips_and_transforms`, `layers` and `text` (added in Phase 2, RENDER-CONF-14), in that order, with unique names, each at 200 × 200 and
+  `clips_and_transforms`, `layers`, `text` (added in Phase 2, RENDER-CONF-14) and `clips`
+  (added in Phase 5, RENDER-CONF-15 in [clips](../scene/clips.md)), in that order, with unique names, each at 200 × 200 and
   scale factor 2 (a 100 × 100 logical frame). `reference_scene(name)` finds each of them and
   returns `None` for any other name.
 - **RENDER-CONF-09:** Each reference Scene records a frame of its logical size with balanced scopes,
