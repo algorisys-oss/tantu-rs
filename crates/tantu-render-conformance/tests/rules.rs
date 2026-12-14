@@ -261,7 +261,8 @@ fn render_conf_08_the_reference_set() {
             "images",
             "clips_and_transforms",
             "layers",
-            "text"
+            "text",
+            "clips"
         ]
     );
     for reference in reference_scenes() {
@@ -398,4 +399,47 @@ fn render_conf_14_text_scene() {
             .iter()
             .any(|e| matches!(e.command, Command::PushTransform(_)))
     );
+}
+
+#[test]
+fn render_conf_15_the_clips_scene() {
+    let reference = reference_scene("clips").expect("listed (RENDER-CONF-08)");
+    let (scene, _) = reference.record();
+    let mut clips = 0;
+    let (mut rounded, mut rotated, mut in_layer, mut glyphs) = (0, false, false, 0);
+    let (mut depth, mut max_depth, mut layer_depth) = (0, 0, 0);
+    let mut transforms = vec![tantu_core::Affine::IDENTITY];
+    for entry in scene.entries() {
+        match &entry.command {
+            Command::PushClip(clip) => {
+                clips += 1;
+                depth += 1;
+                max_depth = max_depth.max(depth);
+                if matches!(clip, tantu_scene::Clip::RoundedRect(_)) {
+                    rounded += 1;
+                }
+                let [_, b, ..] = transforms.last().copied().unwrap_or_default().coeffs();
+                rotated |= b != 0.0;
+                in_layer |= layer_depth > 0;
+            }
+            Command::PopClip => depth -= 1,
+            Command::PushTransform(t) => {
+                let top = transforms.last().copied().unwrap_or_default();
+                transforms.push(top * *t);
+            }
+            Command::PopTransform => {
+                transforms.pop();
+            }
+            Command::PushLayer(_) => layer_depth += 1,
+            Command::PopLayer => layer_depth -= 1,
+            Command::GlyphRun(_) => glyphs += 1,
+            _ => {}
+        }
+    }
+    assert!(clips >= 15, "{clips} clips");
+    assert!(rounded >= 3, "{rounded} rounded clips");
+    assert!(rotated, "a rotated clip");
+    assert!(in_layer, "a clip inside a layer");
+    assert_eq!(max_depth, 2, "nested clips");
+    assert!(glyphs >= 6, "text inside the clips");
 }

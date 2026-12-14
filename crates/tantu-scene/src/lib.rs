@@ -42,6 +42,8 @@ pub use command::{
     ImageSampling, Layer, RoundedRect,
 };
 pub use handles::{CustomKind, ElementId, FontId, ImageId};
+#[doc(hidden)]
+pub use renderer::FrameStats;
 pub use renderer::{RenderError, RenderReport, Renderer};
 pub use resources::{FontData, ImageData, ResourceError, Resources};
 pub use scene::{Damage, Scene, SceneBuilder, SceneError};

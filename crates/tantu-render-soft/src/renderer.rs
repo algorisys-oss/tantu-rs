@@ -109,6 +109,19 @@ impl SoftRenderer {
     pub fn register_custom(&mut self, kind: CustomKind, handler: impl CustomHandler + 'static) {
         self.handlers.insert(kind, Box::new(handler));
     }
+    /// Turns the clip fast paths (pixel-aligned scissors, bounded masks) on (the
+    /// default) or off, so tests can compare against the old path (`docs/specs/scene/clips.md`).
+    #[doc(hidden)]
+    pub fn set_clip_fast_paths(&mut self, on: bool) {
+        let _ = on;
+        todo!("RENDER-SOFT-31")
+    }
+
+    /// Work done by the last `render`, for tests and measurements.
+    #[doc(hidden)]
+    pub fn last_frame_stats(&self) -> tantu_scene::FrameStats {
+        todo!("RENDER-SOFT-31")
+    }
 
     /// The target's pixels as straight-alpha RGBA8. `None` for a 0-width or 0-height target.
     pub fn snapshot(&self) -> Option<ImageData> {

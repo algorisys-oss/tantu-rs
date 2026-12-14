@@ -196,3 +196,19 @@ pub trait Renderer {
     fn render(&mut self, scene: &Scene, resources: &Resources)
     -> Result<RenderReport, RenderError>;
 }
+
+/// Work done by one frame, for tests and measurements (`docs/specs/scene/clips.md`). Not part
+/// of the documented API: it may change without notice.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameStats {
+    /// Clip masks built (pixel-aligned rectangle clips build none in wgpu).
+    pub masks_built: u32,
+    /// Mask pixels written while building clips (copies, fills and clip draws).
+    pub mask_pixels: u64,
+    /// Clip paths rasterized into a mask (the software renderer; pixel-aligned rectangle
+    /// clips rasterize none). wgpu counts its clip draws here.
+    pub paths_rasterized: u32,
+    /// Render passes begun (wgpu; 0 for the software renderer).
+    pub passes: u32,
+}

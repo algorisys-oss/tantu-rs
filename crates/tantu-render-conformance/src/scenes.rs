@@ -26,13 +26,14 @@ macro_rules! reference {
 }
 
 /// The reference Scenes, in the order of the spec (RENDER-CONF-08).
-pub(crate) static REFERENCE_SCENES: [ReferenceScene; 6] = [
+pub(crate) static REFERENCE_SCENES: [ReferenceScene; 7] = [
     reference!(shapes_and_strokes),
     reference!(shadows),
     reference!(images),
     reference!(clips_and_transforms),
     reference!(layers),
     reference!(text),
+    reference!(clips),
 ];
 
 fn r(l: f32, t: f32, w: f32, h: f32) -> Rect {
@@ -261,6 +262,93 @@ fn text(resources: &mut Resources) -> Scene {
         b.glyph_run(font, 10.0, BLUE, Point::new(6.0, 40.0), &small);
         b.push_transform(Affine::translate(Vec2::new(6.0, 60.0)) * Affine::scale(1.5));
         b.glyph_run(font, 10.0, RED, Point::ZERO, &small);
+        b.pop();
+    })
+}
+
+/// Clips of every kind (RENDER-CONF-15): pixel-aligned rectangles (whole device pixels at
+/// scale 2), fractional edges, rounded, rotated, nested, empty, partly outside the frame and
+/// inside a layer, each holding fills and text that reach past it.
+fn clips(resources: &mut Resources) -> Scene {
+    let font = resources
+        .add_font(FontData::new(LIBERATION_SANS, 0).expect("the embedded font is not empty"));
+    let small = glyphs(&SMALL);
+    let rect = |b: &mut SceneBuilder<'_>, l, t, w, h| b.push_clip(Clip::Rect(r(l, t, w, h)));
+    let rounded = |b: &mut SceneBuilder<'_>, l, t, w, h, radius| {
+        b.push_clip(Clip::RoundedRect(RoundedRect::new(
+            r(l, t, w, h),
+            BorderRadius::circular(radius),
+        )))
+    };
+    golden_scene(|b| {
+        b.fill_rect(r(0.0, 0.0, 100.0, 100.0), Color::WHITE);
+        // A row of cells, each in a pixel-aligned rectangle clip.
+        for i in 0..6 {
+            let x = 4.0 + i as f32 * 15.5;
+            rect(b, x, 4.0, 15.0, 18.0);
+            let color = [RED, BLUE, GREEN][i % 3];
+            b.fill_rect(r(x - 3.0, 2.0, 12.0, 12.0), color.with_alpha(0.6));
+            b.glyph_run(font, 10.0, Color::BLACK, Point::new(x + 1.0, 10.0), &small);
+            b.pop();
+        }
+        // Fractional edges.
+        rect(b, 4.3, 26.2, 30.1, 14.7);
+        b.fill(
+            RoundedRect::new(r(0.0, 22.0, 40.0, 24.0), BorderRadius::circular(12.0)),
+            BLUE,
+        );
+        b.glyph_run(font, 10.0, Color::WHITE, Point::new(2.0, 30.0), &small);
+        b.pop();
+        // Rounded.
+        rounded(b, 40.0, 26.0, 24.0, 20.0, 8.0);
+        b.fill_rect(r(36.0, 22.0, 32.0, 28.0), GREEN);
+        b.glyph_run(font, 10.0, Color::BLACK, Point::new(38.0, 32.0), &small);
+        b.pop();
+        // Rotated.
+        b.push_transform(Affine::translate(Vec2::new(82.0, 36.0)) * Affine::rotate(0.3));
+        rect(b, -12.0, -8.0, 24.0, 16.0);
+        b.fill_rect(r(-20.0, -20.0, 40.0, 40.0), RED);
+        b.glyph_run(font, 10.0, Color::WHITE, Point::new(-14.0, -4.0), &small);
+        b.pop();
+        b.pop();
+        // A rectangle inside a rounded clip.
+        rounded(b, 4.0, 50.0, 30.0, 30.0, 10.0);
+        rect(b, 10.0, 46.0, 30.0, 20.0);
+        b.fill_rect(r(0.0, 40.0, 50.0, 50.0), GREEN);
+        b.glyph_run(font, 10.0, Color::BLACK, Point::new(8.0, 52.0), &small);
+        b.pop();
+        b.pop();
+        // A rectangle inside a rectangle.
+        rect(b, 40.0, 52.0, 20.0, 20.0);
+        rect(b, 50.0, 60.0, 20.0, 20.0);
+        b.fill_rect(r(30.0, 50.0, 40.0, 40.0), RED);
+        b.pop();
+        b.pop();
+        // A rounded clip inside a rectangle.
+        rect(b, 64.0, 52.0, 30.0, 20.0);
+        rounded(b, 60.0, 56.0, 30.0, 20.0, 6.0);
+        b.fill_rect(r(55.0, 50.0, 45.0, 30.0), BLUE);
+        b.pop();
+        b.pop();
+        // An empty intersection draws nothing.
+        rect(b, 4.0, 84.0, 10.0, 10.0);
+        rect(b, 20.0, 84.0, 10.0, 10.0);
+        b.fill_rect(r(0.0, 80.0, 40.0, 20.0), RED);
+        b.pop();
+        b.pop();
+        // Partly outside the frame.
+        rect(b, 88.0, 84.0, 20.0, 20.0);
+        b.fill_rect(r(80.0, 80.0, 30.0, 30.0), GREEN);
+        b.pop();
+        // A clip inside a layer.
+        b.push_layer(Layer {
+            opacity: 0.7,
+            overlay_color: None,
+        });
+        rect(b, 40.0, 80.0, 30.0, 16.0);
+        b.fill_rect(r(35.0, 75.0, 40.0, 30.0), RED);
+        b.glyph_run(font, 10.0, Color::WHITE, Point::new(38.0, 86.0), &small);
+        b.pop();
         b.pop();
     })
 }
