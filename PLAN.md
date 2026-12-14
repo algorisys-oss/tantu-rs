@@ -209,7 +209,8 @@ faster or more portable without changing how apps are written.
 - [ ] Damage tracking and partial repaint; layer caching; GPU texture atlas tuning, in parts:
   - [x] damage from Scene diffs by element id; partial repaint in the software renderer (spec `docs/specs/scene/damage.md`)
   - [x] partial repaint in the wgpu renderer (a retained target) (spec `docs/specs/render-wgpu/partial-repaint.md`); compositor damage waits for wgpu to support it
-  - [ ] layer caching
+  - [ ] cheap clips: pixel-aligned rectangle clips as scissors, bounded clip masks, fewer wgpu render passes (spec `docs/specs/scene/clips.md`; clips dominate the gallery's Data grid frame: 43 ms software, 21 ms wgpu CPU)
+  - [ ] layer caching (retained `Layer` offscreens, for opacity fades and similar)
   - [ ] glyph-atlas and texture-atlas tuning
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
   - [ ] feedback: `Progress`, `Loading` (spinner), `Skeleton`, `Toast`, `Alert`, `Banner`, `EmptyState`
