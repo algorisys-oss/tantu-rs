@@ -1,6 +1,6 @@
 # Toast
 
-- **Status:** Agreed (2026-12-14; decided by the agent while the user was away, review)
+- **Status:** Implemented (2026-12-14; decided by the agent while the user was away, review)
 - **Crates:** `tantu-widgets` (the widgets), `tantu-theme` (one color token),
   `examples/gallery` (a kitchen-sink card and the gallery's toaster)
 - **Plan item:** Phase 5, "Widget set to zen-ui parity", part 1 (feedback): `Toast`
@@ -153,3 +153,14 @@ Decided by the agent while the user was away (review):
 3. **Text button.** Crate-private for now; public button variants come with the surfaces
    part (zen-ui's ghost/outline buttons).
 4. **One at a time.** Flutter's and Material's model; stacking can be a later option.
+
+Found while implementing (review):
+
+5. **Shrink-wrapped width.** A plain row in a box with a 288 px minimum left the action in
+   the middle of a short toast. The toast's box is a private layout object: it takes its
+   content's maximum intrinsic width, clamps it to 288..560 (and the space available), and
+   lays the content out at exactly that width, so the message expands and the action and
+   close button sit at the end (Flutter's `IntrinsicWidth` around the row).
+6. **A fading-out toast** stays in the tree for its fade, so it drops its `Status` role and
+   name at once and its buttons check that it is still the one shown (WIDGETS-TOAST-06
+   amended).

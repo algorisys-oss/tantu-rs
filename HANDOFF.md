@@ -3,7 +3,7 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
 
@@ -13,6 +13,13 @@ _Last updated: 2026-12-14 (Phase 5: Skeleton done; progress indicators done; sof
   merging and pushing each widget.
 - **`Skeleton` is done** (decision 117): a pulsing placeholder rectangle or circle, silent
   to screen readers unless labeled, and a "skeleton" kitchen-sink card (32 cards).
+- **`Toast` is done** (decision 118): `Toaster`, `ToastController` and `Toast` (Flutter's
+  `ScaffoldMessenger` and `SnackBar`), queued one at a time, auto-dismissed after 4 s
+  unless hovered; the theme gained `inverse_primary`; the gallery's content area is a
+  toaster, with a "toast" kitchen-sink card (33 cards).
+- **CI:** macOS jobs were cancelled twice without ever getting a runner (runs 49326393316
+  and 49329349158; `runner_name` empty, cancelled after 15 minutes). A GitHub capacity
+  problem, not a test failure; the failed job was re-run.
 
 - **Progress indicators are done** (decision 116, the first zen-ui parity part):
   `LinearProgressIndicator` and `CircularProgressIndicator` (zen-ui's `Progress` and
@@ -1613,6 +1620,21 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     skeleton while `animate` is true (a reactive prop; no platform reduced-motion setting
     yet). No accessibility node unless labeled; a labeled one is a busy
     `ProgressIndicator`. Gallery: a "skeleton" kitchen-sink card with a "Loaded" switch.
+118. **Toast** (2026-12-14, spec `docs/specs/widgets/toast.md`; decided by the agent
+    while the user was away, review). zen-ui's `Toast` as Flutter's `SnackBar` model:
+    `Toaster` (Flutter's `ScaffoldMessenger`) wraps an area and shows the toasts of a
+    `Copy` `ToastController` (a current toast and a queue, both signals), which it provides
+    to its descendants. One toast at a time at the toaster's bottom centre (16 px
+    margins), Material 3's floating snack bar look on `inverse_surface`, an optional
+    action (a crate-private text variant of `Button`, in the new `inverse_primary` token,
+    THEME-04) and close icon (`tantu-toast-close`; `IconButton` gained a crate-private
+    icon color). Auto-dismissal after 4 s, paused while hovered and restarted on leave
+    (beyond Flutter, for desktop reading); `persistent()` toasts stay. 150 ms fades through
+    an `AnimatedSwitcher`; the fading-out toast drops its `Status` node at once and its
+    buttons do nothing (WIDGETS-TOAST-06 amended). Found while implementing: the box
+    shrink-wraps its content through a private `RenderToastBox` (intrinsic width clamped
+    to 288..560, then the row laid out at that width) so the action sits at the end.
+    Gallery: the content area is a `Toaster`; a "toast" kitchen-sink card.
 
 ## Commit log
 
@@ -2290,7 +2312,13 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `35a8223` | spec: Skeleton agreed (WIDGETS-SKELETON-01..05, GALLERY-60), decided by the agent while the user was away |
 | `e6e4a44` | test: Skeleton, stubs + 25 failing tests |
 | `a565ab1` | test: WIDGETS-SKELETON-02's golden scene shrinks its row and column to their content |
-| _this commit_ | impl: Skeleton (pulse, sizes, circle, optional label); gallery skeleton card, goldens; PLAN.md ticked |
+| `3d6ab0c` | impl: Skeleton (pulse, sizes, circle, optional label); gallery skeleton card, goldens; PLAN.md ticked |
+| `bef1667` | spec: Toast agreed (WIDGETS-TOAST-01..07, THEME-04 inverse_primary, GALLERY-61, tantu-toast-close) |
+| `28543b8` | test: Toast, stubs + failing tests |
+| `571c2f4` | spec: WIDGETS-TOAST-06, a fading-out toast loses its Status node and its buttons do nothing |
+| `703a787` | test: toast tests find nodes by role and advance the clock past the fade's first frame |
+| `cb77051` | test: GALLERY-61 presses the Undo button node (its label shares the name) |
+| _this commit_ | impl: Toast (Toaster, ToastController, queue, hover pause, fades, Status semantics), Button text variant, inverse_primary; gallery toaster and toast card, goldens; PLAN.md ticked |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2305,8 +2333,8 @@ software renderer (decision 109), and part 2, partial repaint in the wgpu render
 (decision 112), part 3a, cheap clips (decision 113), part 3b, bounded layers
 (decision 114), and software glyph compositing (decision 115). Item 1's open parts all
 wait for a use case (retained layer textures, zooming text, an image atlas). The zen-ui
-parity item has started: progress indicators and `Skeleton` are done (decisions 116,
-117). **Next:** the rest of the feedback part (`Toast`, `Alert`/`Banner`, `EmptyState`). RTL caret movement in
+parity item has started: progress indicators, `Skeleton` and `Toast` are done (decisions
+116–118). **Next:** the rest of the feedback part (`Alert`/`Banner`, `EmptyState`). RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

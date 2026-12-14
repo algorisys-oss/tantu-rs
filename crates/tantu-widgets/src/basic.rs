@@ -23,6 +23,9 @@ use crate::{Align, Padding};
 /// The button's minimum size at density 0 (Material 3).
 const BUTTON_MIN: (f32, f32) = (64.0, 40.0);
 
+/// The text variant's minimum width (Material 3's text button).
+const TEXT_BUTTON_MIN_WIDTH: f32 = 48.0;
+
 /// Shows a string (a value, a closure or a signal) in a style and color (Flutter's `Text`).
 pub struct Text {
     text: Prop<String>,
@@ -111,6 +114,8 @@ pub struct Button {
     label: Prop<String>,
     on_press: Option<Rc<dyn Fn()>>,
     enabled: Prop<bool>,
+    /// The text variant's label color (no fill); `None` for the filled button.
+    text: Option<fn(&ColorScheme) -> Color>,
 }
 
 impl Button {
@@ -120,7 +125,16 @@ impl Button {
             label: label.into_prop(),
             on_press: None,
             enabled: Prop::Value(true),
+            text: None,
         }
+    }
+
+    /// A flat text button (Material 3's `TextButton`): no fill, the label and its state
+    /// layers in `color` of the scheme (crate-private until the button variants, spec
+    /// `docs/specs/widgets/toast.md`).
+    pub(crate) fn text_variant(mut self, color: fn(&ColorScheme) -> Color) -> Self {
+        self.text = Some(color);
+        self
     }
 
     /// Called when a primary-button press that started on the button is released over it.
@@ -158,12 +172,13 @@ impl View for Button {
             });
         }
         let theme = ThemeHandle::of(cx);
+        let text_variant = self.text;
         let label_color = {
             let enabled = Rc::clone(&enabled);
             move || {
                 let colors = theme.colors();
                 if enabled() {
-                    colors.on_primary
+                    text_variant.map_or(colors.on_primary, |f| f(&colors))
                 } else {
                     at(colors.on_surface, ALPHA_38)
                 }
@@ -176,13 +191,19 @@ impl View for Button {
         })
         .style(theme.snapshot().text.label)
         .color(label_color);
-        let content = Padding::new(EdgeInsets::symmetric(24.0, 10.0)).child(
+        let horizontal = if text_variant.is_some() { 12.0 } else { 24.0 };
+        let content = Padding::new(EdgeInsets::symmetric(horizontal, 10.0)).child(
             Align::new(Alignment::CENTER)
                 .width_factor(1.0)
                 .height_factor(1.0)
                 .child(label),
         );
-        let minimum = BoxConstraints::new(BUTTON_MIN.0, f32::INFINITY, BUTTON_MIN.1, f32::INFINITY);
+        let min_width = if text_variant.is_some() {
+            TEXT_BUTTON_MIN_WIDTH
+        } else {
+            BUTTON_MIN.0
+        };
+        let minimum = BoxConstraints::new(min_width, f32::INFINITY, BUTTON_MIN.1, f32::INFINITY);
         let id = cx.render(RenderConstrainedBox::new(minimum), [AnyView::new(content)]);
         cx.set_paint(
             id,
@@ -190,6 +211,7 @@ impl View for Button {
                 state: ButtonState::Idle,
                 focused: false,
                 colors: theme.colors(),
+                text: text_variant,
             },
         );
         cx.bind(id, theme.colors_prop(), |e, colors| {
@@ -220,10 +242,10 @@ impl View for Button {
             e.update_semantics(|s| s.disabled = disabled);
         });
         // The minimum height follows the density (WIDGETS-THEME-03).
-        cx.bind(id, theme.density_prop(), |e, density| {
+        cx.bind(id, theme.density_prop(), move |e, density| {
             e.update_render::<RenderConstrainedBox>(|r| {
                 r.additional = BoxConstraints::new(
-                    BUTTON_MIN.0,
+                    min_width,
                     f32::INFINITY,
                     density.apply(BUTTON_MIN.1),
                     f32::INFINITY,
@@ -327,6 +349,7 @@ struct ButtonPaint {
     state: ButtonState,
     focused: bool,
     colors: ColorScheme,
+    text: Option<fn(&ColorScheme) -> Color>,
 }
 
 impl Paint for ButtonPaint {
@@ -340,27 +363,37 @@ impl Paint for ButtonPaint {
             ButtonState::Pressed => Some(0.12),
         };
         let colors = self.colors;
-        let color = match layer {
-            // The strongest state layer wins; focus is 10 % (WIDGETS-BUTTON-07).
-            Some(layer) => blend(
-                colors.primary,
-                colors.on_primary,
-                layer.max(if self.focused { 0.10 } else { 0.0 }),
-            ),
-            None => at(colors.on_surface, ALPHA_12),
+        // A text button has no fill, only its state layer in the label's color.
+        let color = match (self.text, layer) {
+            (Some(text), Some(layer)) => {
+                Some(text(&colors).with_alpha(layer.max(if self.focused { 0.10 } else { 0.0 })))
+            }
+            (Some(_), None) => None,
+            (None, layer) => Some(match layer {
+                // The strongest state layer wins; focus is 10 % (WIDGETS-BUTTON-07).
+                Some(layer) => blend(
+                    colors.primary,
+                    colors.on_primary,
+                    layer.max(if self.focused { 0.10 } else { 0.0 }),
+                ),
+                None => at(colors.on_surface, ALPHA_12),
+            }),
         };
         // A pill: the radius is half the height.
         let radius = size.height / 2.0;
-        cx.scene().fill(
-            RoundedRect::new(rect, BorderRadius::circular(radius)),
-            color,
-        );
+        if let Some(color) = color.filter(|c| c.a > 0.0) {
+            cx.scene().fill(
+                RoundedRect::new(rect, BorderRadius::circular(radius)),
+                color,
+            );
+        }
         if self.focused && layer.is_some() {
             // A 3 px outline 2 to 5 px outside the bounds (a stroke lies inside its shape).
+            let outline = self.text.map_or(colors.primary, |text| text(&colors));
             cx.scene().stroke(
                 RoundedRect::new(rect.inflate(5.0), BorderRadius::circular(radius + 5.0)),
                 3.0,
-                colors.primary,
+                outline,
             );
         }
     }

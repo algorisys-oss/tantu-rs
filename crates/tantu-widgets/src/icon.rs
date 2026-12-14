@@ -179,6 +179,8 @@ pub struct IconButton {
     on_press: Option<Rc<dyn Fn()>>,
     enabled: Prop<bool>,
     label: Option<Prop<String>>,
+    /// The icon's color while enabled (default `on_surface_variant`).
+    foreground: Option<fn(&ColorScheme) -> Color>,
 }
 
 impl IconButton {
@@ -190,7 +192,15 @@ impl IconButton {
             on_press: None,
             enabled: Prop::Value(true),
             label: None,
+            foreground: None,
         }
+    }
+
+    /// The icon's color while enabled, from the scheme (crate-private: a toast's close
+    /// button on `inverse_surface`).
+    pub(crate) fn foreground(mut self, color: fn(&ColorScheme) -> Color) -> Self {
+        self.foreground = Some(color);
+        self
     }
 
     /// The accessible name (WIDGETS-SEM-01).
@@ -225,12 +235,13 @@ impl View for IconButton {
             })
         };
         let theme = ThemeHandle::of(cx);
+        let foreground = self.foreground;
         let color = {
             let enabled = Rc::clone(&enabled);
             move || {
                 let colors = theme.colors();
                 if enabled() {
-                    colors.on_surface_variant
+                    foreground.map_or(colors.on_surface_variant, |f| f(&colors))
                 } else {
                     at(colors.on_surface, ALPHA_38)
                 }

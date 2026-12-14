@@ -41,7 +41,7 @@ pub const SECTIONS: [&str; 13] = [
 
 /// The kitchen-sink cards, in page order: (card key, the widgets it shows, as sample keys
 /// `sink-<widget>`) (GALLERY-12).
-pub const SINK_CARDS: [(&str, &[&str]); 32] = [
+pub const SINK_CARDS: [(&str, &[&str]); 33] = [
     (
         "buttons",
         &["button", "icon_button", "tooltip", "overlay_portal"],
@@ -83,6 +83,7 @@ pub const SINK_CARDS: [(&str, &[&str]); 32] = [
         ],
     ),
     ("skeleton", &["skeleton_circle", "skeleton_line", "loaded"]),
+    ("toast", &["show_toast", "queue_toasts"]),
     ("grid", &["data_grid"]),
     (
         "layout",
@@ -176,24 +177,28 @@ pub fn gallery() -> impl View {
                 menu_bar(section, dark, note, windows.map(|w| (w, state))),
             ))
             // Everything between the bars follows the RTL switch (GALLERY-46).
+            // Toasts show at the bottom of the area between the bars (GALLERY-61).
             .child(Expanded::new(
-                SizedBox::expand().child(Directionality::new(
-                    move || {
-                        if rtl.get() {
-                            TextDirection::Rtl
-                        } else {
-                            loc.locale().direction()
-                        }
-                    },
-                    Column::new()
-                        .cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .child(Keyed::new("header", header(section, dark, rtl, loc)))
-                        .child(Expanded::new(
-                            Row::new()
-                                .cross_axis_alignment(CrossAxisAlignment::Stretch)
-                                .child(Keyed::new("sidebar", sidebar(section, loc)))
-                                .child(Expanded::new(Keyed::new("content", content(section)))),
-                        )),
+                SizedBox::expand().child(Toaster::new(
+                    ToastController::new(),
+                    Directionality::new(
+                        move || {
+                            if rtl.get() {
+                                TextDirection::Rtl
+                            } else {
+                                loc.locale().direction()
+                            }
+                        },
+                        Column::new()
+                            .cross_axis_alignment(CrossAxisAlignment::Stretch)
+                            .child(Keyed::new("header", header(section, dark, rtl, loc)))
+                            .child(Expanded::new(
+                                Row::new()
+                                    .cross_axis_alignment(CrossAxisAlignment::Stretch)
+                                    .child(Keyed::new("sidebar", sidebar(section, loc)))
+                                    .child(Expanded::new(Keyed::new("content", content(section)))),
+                            )),
+                    ),
                 )),
             ))
             .child(Keyed::new(
@@ -981,6 +986,7 @@ fn kitchen_sink_section() -> impl View {
             .child(desktop_sink())
             .child(progress_sink())
             .child(skeleton_sink())
+            .child(toast_sink())
             .child(sink_grid())
             .child(sink_layout())
             .child(sink_scrolling())
@@ -1375,6 +1381,54 @@ fn skeleton_sink() -> impl View {
             .child(row(1, "Alan Turing", "Computable numbers")),
         echo(move || if loaded.get() { "Loaded" } else { "Loading…" }.to_owned()),
     )
+}
+
+/// The toast card (GALLERY-61): toasts through the gallery's toaster.
+fn toast_sink() -> impl View {
+    Builder::new(|cx: &mut BuildCx<'_>| {
+        let toasts = ToastController::of(cx);
+        let undone = signal(false);
+        let show = move || {
+            if let Some(toasts) = toasts {
+                undone.set(false);
+                toasts.show(Toast::new("Saved").action("Undo", move || undone.set(true)));
+            }
+        };
+        let queue = move || {
+            if let Some(toasts) = toasts {
+                undone.set(false);
+                toasts.show(Toast::new("First"));
+                toasts.show(Toast::new("Second").close_icon(true));
+            }
+        };
+        card(
+            "toast",
+            "Toast",
+            Row::new()
+                .spacing(12.0)
+                .child(Keyed::new(
+                    "sink-show_toast",
+                    Button::new("Show toast").on_press(show),
+                ))
+                .child(Keyed::new(
+                    "sink-queue_toasts",
+                    Button::new("Queue two").on_press(queue),
+                )),
+            echo(move || {
+                if undone.get() {
+                    return "Undone".to_owned();
+                }
+                match toasts {
+                    Some(toasts) => format!(
+                        "Toasts: {}, {} queued",
+                        toasts.message().unwrap_or_else(|| "none".to_owned()),
+                        toasts.queued()
+                    ),
+                    None => "No toaster".to_owned(),
+                }
+            }),
+        )
+    })
 }
 
 /// The clipboard card (GALLERY-55): copy the gallery's gradient, paste an image back, copy
