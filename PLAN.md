@@ -217,12 +217,12 @@ faster or more portable without changing how apps are written.
     - [ ] text whose size changes every frame (a zoom rasterizes every glyph each frame and refills the atlas; waits for a use case)
     - [ ] image texture atlas (waits for an image-heavy screen to measure)
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
-  - [ ] feedback, in parts:
+  - [x] feedback, in parts:
     - [x] progress indicators: `LinearProgressIndicator` and `CircularProgressIndicator`, zen-ui's `Progress` and `Loading` (spec `docs/specs/widgets/progress.md`)
     - [x] `Skeleton` (spec `docs/specs/widgets/skeleton.md`)
     - [x] `Toast` (Flutter's `SnackBar`) (spec `docs/specs/widgets/toast.md`)
     - [x] `Alert` and `Banner` (Flutter's `MaterialBanner`) (spec `docs/specs/widgets/alert.md`)
-    - [ ] `EmptyState` (spec `docs/specs/widgets/empty-state.md`)
+    - [x] `EmptyState` (spec `docs/specs/widgets/empty-state.md`)
   - [ ] surfaces and display: `Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`, `Kbd`/shortcut hints
   - [ ] disclosure and navigation: `Accordion`, `Collapsible`, `Breadcrumb`, `Pagination`, `Sidebar`, `Stepper`, `Popover`, `Sheet`/`Drawer`
   - [ ] inputs: `NumberField`, `PasswordInput`, `Search`, `TagInput`, `InputOTP`, range and vertical `Slider`, `MultiCombobox`, `TreeSelect`, `DateRangePicker`, `DateTimePicker`, `ColorPicker`, `Rating`

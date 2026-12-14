@@ -41,7 +41,7 @@ pub const SECTIONS: [&str; 13] = [
 
 /// The kitchen-sink cards, in page order: (card key, the widgets it shows, as sample keys
 /// `sink-<widget>`) (GALLERY-12).
-pub const SINK_CARDS: [(&str, &[&str]); 34] = [
+pub const SINK_CARDS: [(&str, &[&str]); 35] = [
     (
         "buttons",
         &["button", "icon_button", "tooltip", "overlay_portal"],
@@ -94,6 +94,7 @@ pub const SINK_CARDS: [(&str, &[&str]); 34] = [
             "alert_error",
         ],
     ),
+    ("empty", &["empty_state", "compose"]),
     ("grid", &["data_grid"]),
     (
         "layout",
@@ -998,6 +999,7 @@ fn kitchen_sink_section() -> impl View {
             .child(skeleton_sink())
             .child(toast_sink())
             .child(alerts_sink())
+            .child(empty_sink())
             .child(sink_grid())
             .child(sink_layout())
             .child(sink_scrolling())
@@ -1498,6 +1500,26 @@ fn alerts_sink() -> impl View {
                 if error.get() { 4 } else { 3 }
             )
         }),
+    )
+}
+
+/// The empty-state card (GALLERY-63).
+fn empty_sink() -> impl View {
+    let composed = signal(0u32);
+    card(
+        "empty",
+        "Empty state",
+        Keyed::new(
+            "sink-empty_state",
+            EmptyState::new("No messages")
+                .icon(Icons::INBOX)
+                .description("Messages you receive will show up here.")
+                .action(Keyed::new(
+                    "sink-compose",
+                    Button::new("Compose").on_press(move || composed.update(|n| *n += 1)),
+                )),
+        ),
+        echo(move || format!("Composed {}", composed.get())),
     )
 }
 
