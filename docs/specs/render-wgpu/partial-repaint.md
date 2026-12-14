@@ -78,7 +78,9 @@ as the retained target (for a window renderer) rather than the surface texture.
 - **RENDER-WGPU-20:** The renderer keeps the last frame in its target. A Scene whose damage
   is `Rects`, on a target of the same size and scale factor as the last rendered frame,
   after a frame that rendered without error, is repainted only within its damaged rects
-  (in device pixels, rounded outward to whole pixels and clipped to the target). Pixels
+  (in device pixels, rounded outward to whole pixels, widened by 2 device pixels on every
+  side for this renderer's anti-aliasing, and clipped to the target; amendment found while
+  implementing, review). Pixels
   outside them keep the last frame's values exactly. `Damage::Full`, a new size or scale
   factor, the first frame, and the frame after an error (including `TargetLost` and an
   occluded or timed-out surface) repaint everything.
@@ -90,8 +92,13 @@ as the retained target (for a window renderer) rather than the surface texture.
 - **RENDER-WGPU-23:** A frame whose damage intersects the bounds of a visible custom
   command repaints fully (custom handlers draw without the clip mask, so they can't be
   limited to the damage). Custom commands outside the damage aren't called.
+- **RENDER-WGPU-26:** A partial frame repaints fully when a command it would draw (one
+  whose bounds reach the damage) has a transform that stretches one axis more than 4 times
+  the other (the ratio of the device transform's singular values). The shaders' coverage
+  ramp reaches √ratio device pixels past a shape's edge, so up to 4 it stays inside the
+  2-pixel widening of RENDER-WGPU-20 (amendment found while implementing, review).
 - **RENDER-WGPU-24:** `RenderReport::repainted_pixels` is the number of device pixels
-  inside the damaged rects for a partial repaint, the whole target for a full one, and 0
+  inside the widened damaged rects for a partial repaint, the whole target for a full one, and 0
   when nothing was drawn (empty damage, zero-size target, occluded surface).
 - **RENDER-WGPU-25:** A window renderer presents the whole retained target each frame. If
   the surface doesn't allow copying into it (its capabilities lack `COPY_DST`), the
@@ -138,3 +145,14 @@ Proposals from the agent, agreed when the user said "continue" (2026-12-14):
    without `COPY_DST` falls back to today's behavior rather than adding a blit pipeline.
 6. **The CPU-time target of 25 % of a full frame**; the copy to the surface is GPU work
    and doesn't count against it.
+
+Found while implementing (review):
+
+7. **Anti-aliasing reaches past the damage.** The shaders' coverage ramp (an average of the
+   local position's derivatives) extends about √(σmax/σmin) device pixels past a shape's
+   geometric edge, where the damage of SCENE-DAMAGE-03 ends. RENDER-WGPU-22 caught it on
+   the conformance Scene's ellipse under a 2 × 0.5 scale (8 pixels, 1 px outside the
+   damage). The renderer widens damage by 2 device pixels and falls back to a full repaint
+   beyond a 4:1 stretch (RENDER-WGPU-26), rather than changing SCENE-DAMAGE-03 (the
+   software renderer's coverage stays inside the shape) or the shaders (the goldens and
+   the cross-backend tolerance depend on them).
