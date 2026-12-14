@@ -212,7 +212,10 @@ faster or more portable without changing how apps are written.
   - [x] cheap clips: pixel-aligned rectangle clips as scissors, bounded clip masks, fewer wgpu render passes (spec `docs/specs/scene/clips.md`; clips dominate the gallery's Data grid frame: 43 ms software, 21 ms wgpu CPU)
   - [x] bounded layers: layer offscreens cleared, tinted and composited only over what was drawn into them (spec `docs/specs/scene/layers.md`; a 100 × 100 layer added 6–7 ms to a software frame, now within noise)
   - [ ] retained layer textures (keep a layer's content between frames while only its opacity changes; waits for a use case)
-  - [ ] glyph-atlas and texture-atlas tuning
+  - [ ] glyph-atlas and texture-atlas tuning, in parts (measured first: the glyph atlas stays small and cheap in normal use, and no measured frame draws images):
+    - [ ] software glyph compositing: blend each glyph's coverage straight into the surface instead of a pixmap and a draw call per glyph (spec `docs/specs/render-soft/glyphs.md`; text is 3.5–4.3 ms of the software Data grid frame)
+    - [ ] text whose size changes every frame (a zoom rasterizes every glyph each frame and refills the atlas; waits for a use case)
+    - [ ] image texture atlas (waits for an image-heavy screen to measure)
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
   - [ ] feedback: `Progress`, `Loading` (spinner), `Skeleton`, `Toast`, `Alert`, `Banner`, `EmptyState`
   - [ ] surfaces and display: `Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`, `Kbd`/shortcut hints
@@ -292,7 +295,7 @@ been measured yet.
 
 | Measurement | Measured | Budget |
 |---|---|---|
-| Time from `App::run` to the first frame on screen (`examples/counter`) | not yet | 300 ms (0.1 criterion) |
+| Time from `App::run` to the first frame on screen (`examples/counter`) | not yet (offscreen, a cold wgpu frame alone takes 34–49 ms, mostly first use of pipelines; `docs/specs/render-soft/glyphs.md`) | 300 ms (0.1 criterion) |
 | Frames drawn while the window is idle for 5 seconds | not yet | 0 |
 | Redraw cadence p95 while scrolling (`examples/data-grid-stress`, wgpu) | not yet | 16.7 ms (60 fps, 0.1 criterion) |
 | Memory of an idle 800 × 600 `examples/counter` window | not yet | set after the first measurement |
