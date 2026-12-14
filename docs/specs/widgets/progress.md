@@ -1,6 +1,6 @@
 # Progress indicators
 
-- **Status:** Agreed (2026-12-14; the user said "continue" on the five proposals)
+- **Status:** Implemented (2026-12-14; agreed when the user said "continue" on the five proposals)
 - **Crates:** `tantu-widgets` (the widgets), `tantu-view` (a role), `tantu-a11y` (its
   mapping), `examples/gallery` (a kitchen-sink card)
 - **Plan item:** Phase 5, "Widget set to zen-ui parity", part 1 (feedback): `Progress` and
@@ -155,3 +155,15 @@ All five were decided as proposed when the user said "continue":
 4. **Unbounded width.** Proposal: 200 px for the linear indicator (Flutter would fail).
 5. **Gallery.** Proposal: a kitchen-sink card and per-widget goldens, no new gallery
    section (the sidebar is long already).
+
+Found while implementing (review):
+
+- **Arc joints.** Each clipped piece of an arc anti-aliases its clip edges, so two pieces
+  meeting at a joint left a faint lighter seam. Every piece but the last reaches 1.5 px
+  (at the outer edge) into the next one. With an opaque color the overlap is invisible;
+  a translucent color is slightly darker over that 1.5 px.
+- **One ticker per indicator.** The animation is a raw `ticker` writing the elapsed time
+  into a signal, rather than an `AnimationController`: the circular drift needs the
+  number of completed cycles, which a repeating controller doesn't keep. An effect starts
+  the ticker (from 0) when the value becomes `None` and stops it otherwise; the
+  indicator's scope disposes it on removal.

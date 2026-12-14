@@ -3,17 +3,23 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
+
+- **Progress indicators are done** (decision 116, the first zen-ui parity part):
+  `LinearProgressIndicator` and `CircularProgressIndicator` (zen-ui's `Progress` and
+  `Loading`), determinate and indeterminate, with `Role::ProgressIndicator` and a
+  "progress" kitchen-sink card (31 cards). **Committed on `phase5/progress`, not pushed or
+  merged yet.** Glyph compositing (below) passed CI on all six jobs (run 49294157585).
+  Next in PLAN.md's feedback part: `Skeleton`, `Toast`, `Alert`/`Banner`, `EmptyState`.
 
 - **Software glyph compositing is done** (decision 115, the first part of "glyph-atlas and
   texture-atlas tuning"). Measured first: the glyph atlas is small and cheap in normal use
   and no measured frame draws images, but the software renderer built a pixmap and ran a
   tiny-skia draw per glyph. Glyphs are now blended straight into the surface with
   tiny-skia's float arithmetic, pixel-identical: Data grid text 2.1 → 0.5 ms. Zooming text
-  and an image atlas wait for a use case. **Committed on `phase5/glyphs`, not pushed or
-  merged yet.** Bounded layers (below) passed CI on all six jobs (run 49282814295).
+  and an image atlas wait for a use case. Pushed and merged. Bounded layers (below) passed CI on all six jobs (run 49282814295).
 
 - **Bounded layers are done** (decision 114, Phase 5 item 1 part 3b). Measured first: a
   layer cleared and composited the whole window, so one 100 × 100 layer added 6–7 ms to a
@@ -1577,6 +1583,21 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     edges, overlap, rounded clip, layer with overlay, rotation, fractional scale); hidden
     `set_glyph_fast_path`. Glyph runs: Data grid 2.1 → 0.44–0.61 ms, Buttons 0.84 → 0.25
     ms, Kitchen sink 1.13 → 0.27–0.36 ms. No new crate, edge or dependency.
+116. **Progress indicators** (2026-12-14, spec `docs/specs/widgets/progress.md`; the user
+    said "your pick" on the next item, then "continue" on the five proposals). The zen-ui
+    feedback part is split in five (progress, `Skeleton`, `Toast`, `Alert`/`Banner`,
+    `EmptyState`). Flutter's names and its pre-2024 Material 3 look. `value` takes an
+    `Option<f64>` (`None` animates), so `tantu-view` gained `IntoProp<Option<f64>>` for
+    `f64` and `Option<f64>`. The linear one fills a bounded width (200 px in an unbounded
+    one) and grows from the end edge under RTL; its indeterminate bars follow Flutter's
+    1800 ms timeline. The circular one is at least 36 × 36; with no Scene arc command,
+    arcs are ring strokes inside two rotated half-plane clips, at most 90° per piece, each
+    overlapping the next by 1.5 px to hide the anti-aliased joint (found while
+    implementing, review). The animation is a ticker started only while indeterminate.
+    `Role::ProgressIndicator` maps to AccessKit's, with value, range and a "NN %" text.
+    Gallery: a "progress" kitchen-sink card. Only the kitchen-sink goldens were
+    regenerated (their scrollbar moved); the other gallery goldens differ from a fresh
+    render by at most 2 levels in the header, within the tolerance, and were kept.
 
 ## Commit log
 
@@ -2245,7 +2266,12 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `268cba1` | impl: bounded layers (dirty boxes, bounded tint/composite/clear in both renderers); PLAN.md part 3b ticked, budgets row |
 | `7c5a6e6` | spec: software glyph compositing agreed (RENDER-SOFT-35..36); PLAN.md atlas item split |
 | `5d552e8` | test: software glyph compositing, 2 failing tests |
-| _this commit_ | impl: software glyph compositing (direct float blend, per-color source table); PLAN.md ticked, budgets row |
+| `d053d0a` | impl: software glyph compositing (direct float blend, per-color source table); PLAN.md ticked, budgets row |
+| `23060b1` | spec: progress indicators agreed (WIDGETS-PROGRESS-01..07, A11Y-TREE-15, GALLERY-59); PLAN.md feedback part split |
+| `65db935` | spec: progress value accepts f64 and Option<f64> (IntoProp<Option<f64>>) |
+| `2dd4e0e` | test: progress indicators, stubs + 26 failing tests |
+| `fe74a98` | test: WIDGETS-PROGRESS-06 writes its signals inside the tester's runtime |
+| _this commit_ | impl: progress indicators (linear and circular, determinate and indeterminate, semantics); gallery progress card, goldens; PLAN.md ticked |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2259,8 +2285,9 @@ four (PLAN.md), and part 1 is done: damage from Scene diffs plus partial repaint
 software renderer (decision 109), and part 2, partial repaint in the wgpu renderer
 (decision 112), part 3a, cheap clips (decision 113), part 3b, bounded layers
 (decision 114), and software glyph compositing (decision 115). Item 1's open parts all
-wait for a use case (retained layer textures, zooming text, an image atlas). **Next:** the
-zen-ui parity item (part 1: feedback widgets), or the profiling overlay; ask the user which. RTL caret movement in
+wait for a use case (retained layer textures, zooming text, an image atlas). The zen-ui
+parity item has started: progress indicators are done (decision 116). **Next:** the rest
+of the feedback part (`Skeleton`, `Toast`, `Alert`/`Banner`, `EmptyState`). RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

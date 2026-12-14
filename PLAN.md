@@ -218,7 +218,7 @@ faster or more portable without changing how apps are written.
     - [ ] image texture atlas (waits for an image-heavy screen to measure)
 - [ ] Widget set to zen-ui parity. The user's [zen-ui builder](https://algorisys-technologies.github.io/zen-ui/builder-solid/) (144 components) is the reference inventory beyond this plan; its components are the target, not its look. In parts, most useful first; each part is split further when its spec is drafted:
   - [ ] feedback, in parts:
-    - [ ] progress indicators: `LinearProgressIndicator` and `CircularProgressIndicator`, zen-ui's `Progress` and `Loading` (spec `docs/specs/widgets/progress.md`)
+    - [x] progress indicators: `LinearProgressIndicator` and `CircularProgressIndicator`, zen-ui's `Progress` and `Loading` (spec `docs/specs/widgets/progress.md`)
     - [ ] `Skeleton`
     - [ ] `Toast` (Flutter's `SnackBar`)
     - [ ] `Alert` and `Banner` (Flutter's `MaterialBanner`)

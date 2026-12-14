@@ -41,7 +41,7 @@ pub const SECTIONS: [&str; 13] = [
 
 /// The kitchen-sink cards, in page order: (card key, the widgets it shows, as sample keys
 /// `sink-<widget>`) (GALLERY-12).
-pub const SINK_CARDS: [(&str, &[&str]); 30] = [
+pub const SINK_CARDS: [(&str, &[&str]); 31] = [
     (
         "buttons",
         &["button", "icon_button", "tooltip", "overlay_portal"],
@@ -73,6 +73,15 @@ pub const SINK_CARDS: [(&str, &[&str]); 30] = [
     ("files", &["file_drop_target"]),
     ("clipboard", &["copy_image", "paste_image", "copy_html"]),
     ("desktop", &["open_file", "ask", "notify"]),
+    (
+        "progress",
+        &[
+            "progress_value",
+            "linear_progress_indicator",
+            "circular_progress_indicator",
+            "spinner",
+        ],
+    ),
     ("grid", &["data_grid"]),
     (
         "layout",
@@ -969,6 +978,7 @@ fn kitchen_sink_section() -> impl View {
             .child(files_sink())
             .child(clipboard_sink())
             .child(desktop_sink())
+            .child(progress_sink())
             .child(sink_grid())
             .child(sink_layout())
             .child(sink_scrolling())
@@ -1250,6 +1260,55 @@ fn desktop_sink() -> impl View {
             echo(move || state.get()),
         )
     })
+}
+
+/// The progress card (GALLERY-59): a slider driving a determinate bar and ring, and the
+/// indeterminate pair.
+fn progress_sink() -> impl View {
+    let value = signal(0.3f64);
+    card(
+        "progress",
+        "Progress",
+        Column::new()
+            .cross_axis_alignment(CrossAxisAlignment::Start)
+            .spacing(12.0)
+            .child(SizedBox::width(320.0).child(Keyed::new(
+                "sink-progress_value",
+                Slider::new(value).on_change(move |v| value.set(v)),
+            )))
+            .child(
+                Row::new()
+                    .spacing(16.0)
+                    .child(
+                        SizedBox::width(240.0).child(Keyed::new(
+                            "sink-linear_progress_indicator",
+                            LinearProgressIndicator::new()
+                                .value(move || Some(value.get()))
+                                .semantics_label("Linear progress"),
+                        )),
+                    )
+                    .child(Keyed::new(
+                        "sink-circular_progress_indicator",
+                        CircularProgressIndicator::new()
+                            .value(move || Some(value.get()))
+                            .track_color(Color::from_argb32(0xFFE6_E0E9))
+                            .semantics_label("Circular progress"),
+                    )),
+            )
+            .child(
+                Row::new()
+                    .spacing(16.0)
+                    .child(
+                        SizedBox::width(240.0)
+                            .child(LinearProgressIndicator::new().semantics_label("Working")),
+                    )
+                    .child(Keyed::new(
+                        "sink-spinner",
+                        CircularProgressIndicator::new().semantics_label("Loading"),
+                    )),
+            ),
+        echo(move || format!("Progress: {} %", (value.get() * 100.0).round())),
+    )
 }
 
 /// The clipboard card (GALLERY-55): copy the gallery's gradient, paste an image back, copy
