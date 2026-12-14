@@ -1,6 +1,6 @@
 # Card
 
-- **Status:** Agreed (2026-12-14; decided by the agent while the user was away, review)
+- **Status:** Implemented (2026-12-14; decided by the agent while the user was away, review)
 - **Crates:** `tantu-widgets` (the widget), `examples/gallery` (a kitchen-sink card)
 - **Plan item:** Phase 5, "Widget set to zen-ui parity", part 2 (surfaces and display): `Card`
 - **Related:** [alert](alert.md), [kitchen sink](../examples/kitchen-sink.md)
@@ -94,3 +94,7 @@ Decided by the agent while the user was away (review):
 2. **Pressable cards.** Built in (`on_press`) rather than wrapping in an `InkWell`, which
    Tantu doesn't have.
 3. **No clipping**, as Flutter's default `Clip.none`.
+
+Noted while implementing (review): in the dark theme an elevated card on `surface` shows
+little more than its shadow, since Material lifts it with `surface_container_low`
+(`0xFF1D1B20` dark). Adding that token is the likely fix (open question 1).

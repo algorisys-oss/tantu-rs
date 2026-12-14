@@ -41,7 +41,7 @@ pub const SECTIONS: [&str; 13] = [
 
 /// The kitchen-sink cards, in page order: (card key, the widgets it shows, as sample keys
 /// `sink-<widget>`) (GALLERY-12).
-pub const SINK_CARDS: [(&str, &[&str]); 35] = [
+pub const SINK_CARDS: [(&str, &[&str]); 36] = [
     (
         "buttons",
         &["button", "icon_button", "tooltip", "overlay_portal"],
@@ -95,6 +95,7 @@ pub const SINK_CARDS: [(&str, &[&str]); 35] = [
         ],
     ),
     ("empty", &["empty_state", "compose"]),
+    ("cards", &["card_elevated", "card_filled", "card_outlined"]),
     ("grid", &["data_grid"]),
     (
         "layout",
@@ -1000,6 +1001,7 @@ fn kitchen_sink_section() -> impl View {
             .child(toast_sink())
             .child(alerts_sink())
             .child(empty_sink())
+            .child(cards_sink())
             .child(sink_grid())
             .child(sink_layout())
             .child(sink_scrolling())
@@ -1520,6 +1522,45 @@ fn empty_sink() -> impl View {
                 )),
         ),
         echo(move || format!("Composed {}", composed.get())),
+    )
+}
+
+/// The cards card (GALLERY-64): the three card variants, the outlined one pressable.
+fn cards_sink() -> impl View {
+    let opened = signal(0u32);
+    let content = |title: &str, body: &str| {
+        Padding::new(EdgeInsets::all(16.0)).child(
+            Column::new()
+                .main_axis_size(MainAxisSize::Min)
+                .cross_axis_alignment(CrossAxisAlignment::Start)
+                .spacing(4.0)
+                .child(Text::new(title.to_owned()).style(TextStyle::label()))
+                .child(Text::new(body.to_owned())),
+        )
+    };
+    card(
+        "cards",
+        "Cards",
+        Row::new()
+            .main_axis_size(MainAxisSize::Min)
+            .cross_axis_alignment(CrossAxisAlignment::Start)
+            .spacing(8.0)
+            .child(Keyed::new(
+                "sink-card_elevated",
+                Card::new().child(content("Elevated", "Level-1 shadow")),
+            ))
+            .child(Keyed::new(
+                "sink-card_filled",
+                Card::filled().child(content("Filled", "Container color")),
+            ))
+            .child(Keyed::new(
+                "sink-card_outlined",
+                Card::outlined()
+                    .semantics_label("Open report")
+                    .on_press(move || opened.update(|n| *n += 1))
+                    .child(content("Outlined", "Press to open")),
+            )),
+        echo(move || format!("Opened {}", opened.get())),
     )
 }
 

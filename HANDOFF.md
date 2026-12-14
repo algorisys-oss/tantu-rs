@@ -3,7 +3,7 @@
 Where the project stands, so the next session (human or agent) can pick up without re-reading the
 whole history. Update this file in every commit (see `AGENTS.md` → General rules).
 
-_Last updated: 2026-12-14 (Phase 5: the zen-ui feedback part done (EmptyState); README screenshots; Alert and Banner done; Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
+_Last updated: 2026-12-14 (Phase 5: Card done; the zen-ui feedback part done (EmptyState); README screenshots; Alert and Banner done; Toast done; Skeleton done; progress indicators done; software glyph compositing done; bounded layers done; cheap clips done; wgpu partial repaint done; performance budgets in PLAN.md; zen-ui parity item added)_
 
 ## Resume here (2026-12-14)
 
@@ -24,6 +24,9 @@ _Last updated: 2026-12-14 (Phase 5: the zen-ui feedback part done (EmptyState); 
   icon in a tinted circle, a title, a description and actions, centred; an "empty"
   kitchen-sink card (35 cards). Multi-line descriptions stay start-aligned until paragraphs
   gain alignment (a follow-up).
+- **`Card` is done** (decision 121), the first of the surfaces part (split in four in
+  PLAN.md): elevated, filled and outlined, optionally pressable; a "cards" kitchen-sink
+  card (36 cards). **Review:** the dark elevated card needs `surface_container_low`.
 - **README screenshots** (the user asked, 2026-12-14: "keep adding screenshots to
   README.md as needed"): a Screenshots section linking the golden PNGs directly, so they
   stay current. Add new widgets' goldens there as they land.
@@ -1667,6 +1670,15 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
     it shrinks to its content and the parent centres it. Paragraph alignment is missing,
     so wrapped descriptions keep their lines at the start (open question). Gallery: an
     "empty" kitchen-sink card.
+121. **Card** (2026-12-14, spec `docs/specs/widgets/card.md`; decided by the agent while
+    the user was away, review). Flutter's `Card` with Material 3's three styles, 12 px
+    corners, a 4 px margin, no padding, the child's size, no clipping: `Card::new()`
+    (elevated: `surface` and a level-1 shadow), `filled()` (`surface_container_highest`),
+    `outlined()` (`surface`, 1 px `outline_variant`). `on_press` makes it a button (Tab
+    focus, `on_surface` state layer at 8 %/10 %, a button's focus outline, click, Space,
+    Enter); a static card has no node unless labelled (then a `Group`). The surfaces part
+    of the zen-ui item is split: `Card`; `Badge` and `Avatar`; `StatCard` and `Tile`;
+    `Link`, `Label`, `Kbd`. README screenshots gained the card goldens.
 
 ## Commit log
 
@@ -2357,7 +2369,10 @@ gallery's Data grid section and the `GridScroll` benchmark (1.30 ms per one-row 
 | `e70e61f` | spec: EmptyState agreed (WIDGETS-EMPTY-01..03, GALLERY-63) |
 | `a18df65` | test: EmptyState, stubs + failing tests |
 | `70e9fcc` | impl: EmptyState; gallery empty card, goldens; PLAN.md feedback part ticked |
-| _this commit_ | docs: README status and Screenshots section (goldens linked directly) |
+| `dc214af` | docs: README status and Screenshots section (goldens linked directly) |
+| `a81b8aa` | spec: Card agreed (WIDGETS-CARD-01..04, GALLERY-64); PLAN.md surfaces part split |
+| `a68f8bc` | test: Card, stubs + failing tests |
+| _this commit_ | impl: Card (three variants, pressable cards); gallery cards card, goldens; README screenshots; PLAN.md ticked |
 
 A commit can't contain its own hash, so the newest row says _this commit_ (or _uncommitted_ for work not yet committed). The next update replaces
 that with the real hash from `git log`.
@@ -2373,9 +2388,9 @@ software renderer (decision 109), and part 2, partial repaint in the wgpu render
 (decision 114), and software glyph compositing (decision 115). Item 1's open parts all
 wait for a use case (retained layer textures, zooming text, an image atlas). The zen-ui
 parity item has started: progress indicators, `Skeleton`, `Toast`, `Alert` and `Banner`
-and `EmptyState` are done (decisions 116–120): the feedback part is complete. **Next:**
-surfaces and display (`Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`,
-`Kbd`), then paragraph alignment as a follow-up. RTL caret movement in
+and `EmptyState` are done (decisions 116–120): the feedback part is complete. `Card` is
+done (decision 121). **Next:** `Badge` and `Avatar`, then `StatCard`/`Tile`, then
+`Link`/`Label`/`Kbd`; paragraph alignment as a follow-up. RTL caret movement in
 bidirectional text, the data grid, split view and dock under RTL are follow-ups. Native OS
 menus and native file dialogs/notifications/tray wait for the user.
 Overlay inheritance is ready for menus/dialogs; FocusScope already supplies modal focus scopes.

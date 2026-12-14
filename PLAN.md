@@ -224,7 +224,7 @@ faster or more portable without changing how apps are written.
     - [x] `Alert` and `Banner` (Flutter's `MaterialBanner`) (spec `docs/specs/widgets/alert.md`)
     - [x] `EmptyState` (spec `docs/specs/widgets/empty-state.md`)
   - [ ] surfaces and display, in parts:
-    - [ ] `Card` (spec `docs/specs/widgets/card.md`)
+    - [x] `Card` (spec `docs/specs/widgets/card.md`)
     - [ ] `Badge` and `Avatar`
     - [ ] `StatCard` and `Tile`
     - [ ] `Link`, `Label`, `Kbd`/shortcut hints

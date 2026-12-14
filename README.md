@@ -35,10 +35,11 @@ The widget gallery (`cargo run -p gallery`), in the dark theme and in Hebrew (ri
 | ![Data grid](examples/gallery/tests/goldens/gallery-grid.png) | ![Docking](examples/gallery/tests/goldens/gallery-docking.png) |
 | ![Kitchen sink](examples/gallery/tests/goldens/gallery-sink-top.png) | ![Date picker](examples/gallery/tests/goldens/gallery-date.png) |
 
-Feedback widgets: alerts, a banner, a toast and an empty state.
+Widgets: cards, alerts, a banner, a toast and an empty state.
 
 | | |
 |---|---|
+| ![Cards, light](crates/tantu-widgets/tests/goldens/card-light.png) | ![Cards, dark](crates/tantu-widgets/tests/goldens/card-dark.png) |
 | ![Alerts, light](crates/tantu-widgets/tests/goldens/alert-light.png) | ![Alerts, dark](crates/tantu-widgets/tests/goldens/alert-dark.png) |
 | ![Banner](crates/tantu-widgets/tests/goldens/banner.png) | ![Toast](crates/tantu-widgets/tests/goldens/toast.png) |
 | ![Empty state, light](crates/tantu-widgets/tests/goldens/empty-light.png) | ![Empty state, dark](crates/tantu-widgets/tests/goldens/empty-dark.png) |
