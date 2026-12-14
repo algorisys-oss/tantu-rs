@@ -222,7 +222,7 @@ faster or more portable without changing how apps are written.
     - [x] `Skeleton` (spec `docs/specs/widgets/skeleton.md`)
     - [x] `Toast` (Flutter's `SnackBar`) (spec `docs/specs/widgets/toast.md`)
     - [x] `Alert` and `Banner` (Flutter's `MaterialBanner`) (spec `docs/specs/widgets/alert.md`)
-    - [ ] `EmptyState`
+    - [ ] `EmptyState` (spec `docs/specs/widgets/empty-state.md`)
   - [ ] surfaces and display: `Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`, `Kbd`/shortcut hints
   - [ ] disclosure and navigation: `Accordion`, `Collapsible`, `Breadcrumb`, `Pagination`, `Sidebar`, `Stepper`, `Popover`, `Sheet`/`Drawer`
   - [ ] inputs: `NumberField`, `PasswordInput`, `Search`, `TagInput`, `InputOTP`, range and vertical `Slider`, `MultiCombobox`, `TreeSelect`, `DateRangePicker`, `DateTimePicker`, `ColorPicker`, `Rating`
