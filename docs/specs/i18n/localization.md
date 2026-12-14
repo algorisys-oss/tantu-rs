@@ -177,6 +177,7 @@ impl Localizations {
 | `tantu-split-resize-pane` | Resize pane { $number } | `SplitView` divider without a label |
 | `tantu-dock-close` | Close { $title } | `DockArea` tab close button |
 | `tantu-dock-resize` | Resize { $title } | `DockArea` divider (`Resize` alone without a panel) |
+| `tantu-toast-close` | Close | `Toast`: close button ([toast](../widgets/toast.md)) |
 
 ## Performance and allocation
 

@@ -51,7 +51,7 @@ pub struct ColorScheme {
     pub surface: Color, pub on_surface: Color, pub on_surface_variant: Color,
     pub surface_container_highest: Color,
     pub outline: Color, pub outline_variant: Color,
-    pub inverse_surface: Color, pub inverse_on_surface: Color,
+    pub inverse_surface: Color, pub inverse_on_surface: Color, pub inverse_primary: Color,
     pub error: Color,
 }
 
@@ -130,13 +130,14 @@ Light values (`Theme::light()`), all today's constants:
 | `outline_variant` | `0xFFCAC4D0` | dividers |
 | `inverse_surface` | `0xFF313033` | tooltip background |
 | `inverse_on_surface` | `0xFFF4EFF4` | tooltip text |
+| `inverse_primary` | `0xFFD0BCFF` | toast actions (THEME-04, added with `Toast`) |
 | `error` | `0xFFB3261E` | reserved (forms, Phase 4) |
 
 Dark values (`Theme::dark()`), Material 3's baseline dark scheme: `primary 0xFFD0BCFF`,
 `on_primary 0xFF381E72`, `surface 0xFF141218`, `on_surface 0xFFE6E0E9`, `on_surface_variant
 0xFFCAC4D0`, `surface_container_highest 0xFF36343B`, `outline 0xFF938F99`, `outline_variant
-0xFF49454F`, `inverse_surface 0xFFE6E0E9`, `inverse_on_surface 0xFF322F35`, `error
-0xFFF2B8B5`.
+0xFF49454F`, `inverse_surface 0xFFE6E0E9`, `inverse_on_surface 0xFF322F35`, `inverse_primary
+0xFF6750A4`, `error 0xFFF2B8B5`.
 
 Text presets: `body = TextStyle::body()`, `title = TextStyle::title()`, `label =
 TextStyle::label()` in both. Shape: `extra_small 4`, `small 8`, `medium 12`, `large 16`
@@ -157,6 +158,8 @@ geometry, not shape tokens). Density: `Density(0)`.
 - **THEME-03:** `Density::offset` is 4 px per step with the step clamped to −3..=3
   (`Density(-1)` → −4, `Density(-5)` → −12, `Density(2)` → 8); `Density::apply(extent)` adds
   the offset and never returns less than 0 (`Density(-3).apply(10.0)` is 0).
+- **THEME-04:** defined in [toast](../widgets/toast.md): `inverse_primary` is `0xFFD0BCFF`
+  light and `0xFF6750A4` dark.
 
 ### `tantu-widgets`
 

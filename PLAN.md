@@ -220,7 +220,7 @@ faster or more portable without changing how apps are written.
   - [ ] feedback, in parts:
     - [x] progress indicators: `LinearProgressIndicator` and `CircularProgressIndicator`, zen-ui's `Progress` and `Loading` (spec `docs/specs/widgets/progress.md`)
     - [x] `Skeleton` (spec `docs/specs/widgets/skeleton.md`)
-    - [ ] `Toast` (Flutter's `SnackBar`)
+    - [ ] `Toast` (Flutter's `SnackBar`) (spec `docs/specs/widgets/toast.md`)
     - [ ] `Alert` and `Banner` (Flutter's `MaterialBanner`)
     - [ ] `EmptyState`
   - [ ] surfaces and display: `Card`, `Badge`, `Avatar`, `StatCard`, `Tile`, `Link`, `Label`, `Kbd`/shortcut hints
