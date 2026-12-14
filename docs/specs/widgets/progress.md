@@ -92,6 +92,10 @@ impl CircularProgressIndicator {
 
 `Role::ProgressIndicator` is added to `tantu-view`'s roles.
 
+So that `.value(0.5)` and `.value(None)` both work, `tantu-view` gains `IntoProp<Option<f64>>`
+for `f64` (as `Some`) and for `Option<f64>` (added while writing the tests, review); closures
+and signals returning `Option<f64>` work through the existing impls.
+
 ## Behavior
 
 - **WIDGETS-PROGRESS-01:** A `LinearProgressIndicator` fills a bounded width and is
