@@ -51,6 +51,7 @@ mod localizations;
 mod menu;
 mod offstage;
 mod opacity;
+mod progress;
 mod rich_text;
 mod scroll;
 mod slider;
@@ -103,6 +104,7 @@ pub use menu::{
 };
 pub use offstage::Offstage;
 pub use opacity::Opacity;
+pub use progress::{CircularProgressIndicator, LinearProgressIndicator};
 pub use rich_text::{RichText, TextSpan};
 pub use scroll::{ScrollController, ScrollView};
 pub use slider::Slider;

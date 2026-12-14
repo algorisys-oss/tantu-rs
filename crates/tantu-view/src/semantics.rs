@@ -89,6 +89,8 @@ pub enum Role {
     ListBoxOption,
     /// A value stepped with Increment and Decrement, which may also be typed (VIEW-SEM-05).
     SpinButton,
+    /// How far a task has got, or that one is running (WIDGETS-PROGRESS-07).
+    ProgressIndicator,
 }
 
 /// A checkable element's state.

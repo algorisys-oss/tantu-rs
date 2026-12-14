@@ -131,6 +131,19 @@ value_props!(
     BoxConstraints,
 );
 
+/// A progress value: some fraction (WIDGETS-PROGRESS, `docs/specs/widgets/progress.md`).
+impl IntoProp<Option<f64>> for f64 {
+    fn into_prop(self) -> Prop<Option<f64>> {
+        Prop::Value(Some(self))
+    }
+}
+
+impl IntoProp<Option<f64>> for Option<f64> {
+    fn into_prop(self) -> Prop<Option<f64>> {
+        Prop::Value(self)
+    }
+}
+
 impl IntoProp<Arc<str>> for &'static str {
     fn into_prop(self) -> Prop<Arc<str>> {
         Prop::Value(Arc::from(self))

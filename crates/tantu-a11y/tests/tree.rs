@@ -693,3 +693,27 @@ fn a11y_tree_14_spin_button_role() {
             .any(|(_, n)| n.role() == AkRole::SpinButton && n.label() == Some("spin"))
     );
 }
+
+#[test]
+fn a11y_tree_15_progress_indicator_role() {
+    let semantics = Semantics {
+        numeric: Some(NumericValue {
+            value: 0.25,
+            min: 0.0,
+            max: 1.0,
+            step: 0.0,
+        }),
+        ..sem(Role::ProgressIndicator, "upload")
+    };
+    let tree = ViewTree::new(move || leaf(Some(semantics.clone())));
+    let update = AccessibilityTree::new("progress").update(&tree);
+    let (_, node) = update
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("upload"))
+        .expect("the indicator's node");
+    assert_eq!(node.role(), AkRole::ProgressIndicator);
+    assert_eq!(node.numeric_value(), Some(0.25));
+    assert_eq!(node.min_numeric_value(), Some(0.0));
+    assert_eq!(node.max_numeric_value(), Some(1.0));
+}
