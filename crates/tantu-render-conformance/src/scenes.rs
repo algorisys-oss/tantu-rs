@@ -26,7 +26,7 @@ macro_rules! reference {
 }
 
 /// The reference Scenes, in the order of the spec (RENDER-CONF-08).
-pub(crate) static REFERENCE_SCENES: [ReferenceScene; 7] = [
+pub(crate) static REFERENCE_SCENES: [ReferenceScene; 8] = [
     reference!(shapes_and_strokes),
     reference!(shadows),
     reference!(images),
@@ -34,6 +34,7 @@ pub(crate) static REFERENCE_SCENES: [ReferenceScene; 7] = [
     reference!(layers),
     reference!(text),
     reference!(clips),
+    reference!(layer_reuse),
 ];
 
 fn r(l: f32, t: f32, w: f32, h: f32) -> Rect {
@@ -348,6 +349,84 @@ fn clips(resources: &mut Resources) -> Scene {
         rect(b, 40.0, 80.0, 30.0, 16.0);
         b.fill_rect(r(35.0, 75.0, 40.0, 30.0), RED);
         b.glyph_run(font, 10.0, Color::WHITE, Point::new(38.0, 86.0), &small);
+        b.pop();
+        b.pop();
+    })
+}
+
+/// Layers reused and combined (RENDER-CONF-16): siblings at one depth (a stale first layer
+/// would show through the smaller second), an overlay color over a nested layer, a layer
+/// with a blurred shadow, glyphs and a rotated fill, an empty layer, a layer at opacity 0
+/// followed by another at its depth, a layer partly outside the frame, a layer inside a clip
+/// and a clip inside a layer.
+fn layer_reuse(resources: &mut Resources) -> Scene {
+    let font = resources
+        .add_font(FontData::new(LIBERATION_SANS, 0).expect("the embedded font is not empty"));
+    let small = glyphs(&SMALL);
+    let layer = |b: &mut SceneBuilder<'_>, opacity: f32| {
+        b.push_layer(Layer {
+            opacity,
+            overlay_color: None,
+        })
+    };
+    golden_scene(|b| {
+        b.fill_rect(r(0.0, 0.0, 100.0, 100.0), Color::WHITE);
+        // Siblings at one depth.
+        layer(b, 0.6);
+        b.fill_rect(r(4.0, 4.0, 40.0, 30.0), RED);
+        b.pop();
+        layer(b, 0.6);
+        b.fill_rect(r(8.0, 8.0, 10.0, 10.0), BLUE);
+        b.pop();
+        // An overlay color over a nested layer that reaches past its parent's content.
+        b.push_layer(Layer {
+            opacity: 1.0,
+            overlay_color: Some(Color::from_rgb8(255, 200, 0).with_alpha(0.5)),
+        });
+        b.fill_rect(r(50.0, 4.0, 20.0, 20.0), GREEN);
+        layer(b, 0.5);
+        b.fill_rect(r(60.0, 14.0, 20.0, 20.0), BLUE);
+        b.pop();
+        b.pop();
+        // A blurred shadow, glyphs and a rotated fill.
+        layer(b, 0.8);
+        let shape = RoundedRect::new(r(6.0, 42.0, 24.0, 14.0), BorderRadius::circular(4.0));
+        b.box_shadow(BoxShadow {
+            shape,
+            color: Color::BLACK.with_alpha(0.6),
+            offset: Vec2::new(2.0, 3.0),
+            blur_radius: 6.0,
+            spread_radius: 0.0,
+        });
+        b.fill(shape, Color::WHITE);
+        b.glyph_run(font, 10.0, Color::BLACK, Point::new(7.0, 44.0), &small);
+        b.push_transform(Affine::translate(Vec2::new(82.0, 48.0)) * Affine::rotate(0.5));
+        b.fill_rect(r(-8.0, -8.0, 16.0, 16.0), RED);
+        b.pop();
+        b.pop();
+        // An empty layer, then one at opacity 0 whose content must not show later.
+        layer(b, 0.5);
+        b.pop();
+        layer(b, 0.0);
+        b.fill_rect(r(0.0, 0.0, 100.0, 100.0), Color::BLACK);
+        b.pop();
+        // Partly outside the frame.
+        layer(b, 0.7);
+        b.fill_rect(r(85.0, 85.0, 30.0, 30.0), GREEN);
+        b.pop();
+        // A layer inside a clip.
+        b.push_clip(Clip::Rect(r(40.0, 66.0, 30.0, 20.0)));
+        layer(b, 0.5);
+        b.fill_rect(r(30.0, 60.0, 50.0, 40.0), RED);
+        b.pop();
+        b.pop();
+        // A clip inside a layer.
+        layer(b, 0.5);
+        b.push_clip(Clip::RoundedRect(RoundedRect::new(
+            r(4.0, 70.0, 30.0, 24.0),
+            BorderRadius::circular(8.0),
+        )));
+        b.fill_rect(r(0.0, 60.0, 40.0, 40.0), BLUE);
         b.pop();
         b.pop();
     })

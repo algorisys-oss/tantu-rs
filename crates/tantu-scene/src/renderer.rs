@@ -211,4 +211,8 @@ pub struct FrameStats {
     pub paths_rasterized: u32,
     /// Render passes begun (wgpu; 0 for the software renderer).
     pub passes: u32,
+    /// Layers drawn (pushed with something left to draw; `docs/specs/scene/layers.md`).
+    pub layers: u32,
+    /// Layer pixels composited, plus layer pixels cleared.
+    pub layer_pixels: u64,
 }

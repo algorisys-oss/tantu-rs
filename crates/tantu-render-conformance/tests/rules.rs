@@ -262,7 +262,8 @@ fn render_conf_08_the_reference_set() {
             "clips_and_transforms",
             "layers",
             "text",
-            "clips"
+            "clips",
+            "layer_reuse"
         ]
     );
     for reference in reference_scenes() {
@@ -442,4 +443,43 @@ fn render_conf_15_the_clips_scene() {
     assert!(in_layer, "a clip inside a layer");
     assert_eq!(max_depth, 2, "nested clips");
     assert!(glyphs >= 6, "text inside the clips");
+}
+
+#[test]
+fn render_conf_16_the_layer_reuse_scene() {
+    let reference = reference_scene("layer_reuse").expect("listed (RENDER-CONF-08)");
+    let (scene, _) = reference.record();
+    let (mut depth, mut max_depth, mut layers, mut clip_depth) = (0, 0, 0, 0);
+    let (mut in_clip, mut clip_in_layer, mut overlay, mut zero, mut empty) =
+        (false, false, false, false, false);
+    let (mut shadow, mut glyphs) = (false, false);
+    let mut last_push = false;
+    for entry in scene.entries() {
+        match &entry.command {
+            Command::PushLayer(layer) => {
+                layers += 1;
+                depth += 1;
+                max_depth = max_depth.max(depth);
+                in_clip |= clip_depth > 0;
+                overlay |= layer.overlay_color.is_some();
+                zero |= layer.opacity == 0.0;
+            }
+            Command::PopLayer => {
+                empty |= last_push;
+                depth -= 1;
+            }
+            Command::PushClip(_) => {
+                clip_in_layer |= depth > 0;
+                clip_depth += 1;
+            }
+            Command::PopClip => clip_depth -= 1,
+            Command::BoxShadow(_) => shadow |= depth > 0,
+            Command::GlyphRun(_) => glyphs |= depth > 0,
+            _ => {}
+        }
+        last_push = matches!(entry.command, Command::PushLayer(_));
+    }
+    assert!(layers >= 9, "{layers} layers");
+    assert_eq!(max_depth, 2, "a nested layer");
+    assert!(in_clip && clip_in_layer && overlay && zero && empty && shadow && glyphs);
 }

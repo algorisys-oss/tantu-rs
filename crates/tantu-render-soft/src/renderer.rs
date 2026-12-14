@@ -129,6 +129,14 @@ impl SoftRenderer {
         self.fast_clips = on;
     }
 
+    /// Turns bounded layers on (the default) or off, so tests can compare with the old path
+    /// (`docs/specs/scene/layers.md`).
+    #[doc(hidden)]
+    pub fn set_layer_fast_paths(&mut self, on: bool) {
+        let _ = on;
+        todo!("RENDER-SOFT-33")
+    }
+
     /// Work done by the last `render`, for tests and measurements.
     #[doc(hidden)]
     pub fn last_frame_stats(&self) -> FrameStats {
